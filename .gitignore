@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.angular/
+# the data folder: database, secrets
+data/
+data-*/
+*.log
+.env
+.claude/settings.local.json
+
+# wormkit: written from the hub, not committed (wk.mjs keeps this block)
+/frontend/src/wormkit/CONVENTIONS.md
+/.claude/skills/wk-feature-flag/SKILL.md
+/.claude/skills/wk-new-endpoint/SKILL.md
+/.claude/skills/wk-new-page/SKILL.md
+/.claude/skills/wk-new-setting/SKILL.md
+/.claude/skills/wk-schema-change/SKILL.md
+/CLAUDE.md
+/frontend/src/wormkit/wormkit.hub.json
+# wormkit end

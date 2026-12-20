@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/.angular
+data
+data-*
+*.log
+.git
+docker-compose.yml
+tools/smoke.mjs

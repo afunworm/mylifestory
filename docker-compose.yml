@@ -1,0 +1,29 @@
+# Claude Book
+#   docker compose up -d --build
+# Everything (database, secrets) lives in the named volume claudebook_data, mounted at /data.
+# Site name, URL and time zone are set in the app: Admin > Settings.
+
+volumes:
+  claudebook_data:
+
+networks:
+  dokploy-network:
+    external: true
+
+services:
+  claudebook:
+    build: .
+    image: claudebook
+    container_name: claudebook
+    restart: unless-stopped
+    networks:
+      - dokploy-network
+    ports:
+      - "3700:3700"
+    volumes:
+      - claudebook_data:/data
+    environment:
+      # Optional. Without them, random secrets are generated once and kept in the volume.
+      # JWT_SECRET signs sign-ins (changing it signs everyone out). SETTINGS_KEY encrypts saved secrets.
+      JWT_SECRET: ${JWT_SECRET:-}
+      SETTINGS_KEY: ${SETTINGS_KEY:-}

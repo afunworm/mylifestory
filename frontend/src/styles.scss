@@ -1,0 +1,4 @@
+// The shared look: wormkit, with this app's brand and choices from wormkit's apps.json (synced into wormkit/wormkit.scss).
+@use 'wormkit/wormkit';
+
+// Claude Book-only styles below. Anything every app could use belongs in wormkit instead.

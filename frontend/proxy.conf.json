@@ -1,0 +1,5 @@
+{
+  "/api": { "target": "http://localhost:3700", "secure": false },
+  "/docs": { "target": "http://localhost:3700", "secure": false },
+  "/llms.txt": { "target": "http://localhost:3700", "secure": false }
+}
