@@ -33,7 +33,7 @@ const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } cat
       </form>
     } @else {
       <header>
-        <button class="ghost icon sm" (click)="goKey('toc:0:0')" title="Contents" aria-label="Contents"><wk-icon name="list" /></button>
+        <button class="ghost icon sm" [class.on]="nav()" (click)="toggleNav()" title="Chapters and pages (C)" aria-label="Chapters and pages" [attr.aria-expanded]="nav()"><wk-icon name="list" /></button>
         <span class="ellipsis name">{{ store.book()?.title }}</span>
         @if (writing(); as w) {
           <button class="ghost sm live" [class.on]="follow()" (click)="toggleFollow()" [attr.aria-pressed]="follow()" [title]="follow() ? 'Stop turning pages by itself' : 'Turn the pages as they are written'"><span class="dotlive"></span><span class="lbl">{{ follow() ? 'Following' : 'Follow' }} chapter {{ w.number }}</span></button>
@@ -46,6 +46,31 @@ const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } cat
         @if (auth.user()) { <a class="btn ghost icon sm" [routerLink]="auth.canWrite() ? '/connect' : '/account'" title="Manage" aria-label="Manage"><wk-icon name="settings" /></a> }
         @else { <a class="btn ghost sm" routerLink="/login">Sign in</a> }
       </header>
+
+      @if (nav() && store.book(); as b) {
+        <div class="nav-back" (click)="nav.set(false)"></div>
+        <aside class="nav" role="dialog" aria-label="Chapters and pages" (keydown.escape)="nav.set(false); $event.stopPropagation()">
+          <div class="jump">
+            <button class="ghost icon sm" (click)="jump(0)" [disabled]="view() <= 0" title="First page (Home)" aria-label="First page"><wk-icon name="chevrons-left" /></button>
+            <form (ngSubmit)="jump(pageNo() - 1)">
+              <label for="pg" class="muted small">Page</label>
+              <input id="pg" name="pg" type="number" min="1" [max]="last() + 1" [ngModel]="pageNo()" (ngModelChange)="pageNo.set(+$event || 1)" (focus)="$any($event.target).select()" />
+              <span class="muted small">of {{ last() + 1 }}</span>
+              <button class="sm">Go</button>
+            </form>
+            <button class="ghost icon sm" (click)="jump(last())" [disabled]="view() >= last()" title="Last page (End)" aria-label="Last page"><wk-icon name="chevrons-right" /></button>
+          </div>
+          <div class="rows">
+            <button class="row" (click)="pick('toc:0:0')"><span class="no"></span><span class="t">Contents</span><span class="pg">{{ pageAt('toc:0:0') }}</span></button>
+            @for (c of b.chapters; track c.id) {
+              <button class="row" [class.here]="here() === c.id" [disabled]="!where().has(c.id)" (click)="pick('text:' + c.id + ':0')">
+                <span class="no">{{ c.number }}</span><span class="t ellipsis">{{ c.title || 'Chapter ' + c.number }}</span>
+                <span class="pg">@if (where().has(c.id)) { {{ pageAt('text:' + c.id + ':0') }} } @else { not yet }</span>
+              </button>
+            }
+          </div>
+        </aside>
+      }
 
       <main #stage [class.grab]="edge()" [class.dragging]="dragging()" (click)="press($event)" (pointerdown)="down($event)" (mousedown)="edge() && $event.preventDefault()"
         (pointermove)="move($event)" (pointerup)="up($event)" (pointercancel)="up($event)" (pointerleave)="leave()">
@@ -81,9 +106,11 @@ const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } cat
       </main>
 
       <footer>
+        <button class="ghost icon" (click)="jump(0)" [disabled]="view() <= 0" title="First page (Home)" aria-label="First page"><wk-icon name="chevrons-left" /></button>
         <button class="ghost icon" (click)="go(view() - 1)" [disabled]="view() <= 0" aria-label="Previous page"><wk-icon name="chevron-left" /></button>
-        <input type="range" min="0" [max]="last()" [value]="view()" (change)="go(+$any($event.target).value)" aria-label="Place in the book" />
+        <input type="range" min="0" [max]="last()" [value]="view()" (change)="jump(+$any($event.target).value)" aria-label="Place in the book" />
         <button class="ghost icon" (click)="go(view() + 1)" [disabled]="view() >= last()" aria-label="Next page"><wk-icon name="chevron-right" /></button>
+        <button class="ghost icon" (click)="jump(last())" [disabled]="view() >= last()" title="Last page (End)" aria-label="Last page"><wk-icon name="chevrons-right" /></button>
         <span class="muted small pos">@if (store.state() === 'ready' && !store.live()) { Reconnecting… } @else { {{ view() + 1 }} / {{ last() + 1 }} }</span>
         <span class="faint small ver">v{{ auth.status()?.version }}</span>
       </footer>
@@ -105,6 +132,20 @@ const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } cat
     :host(.full) header { top: 0; } :host(.full) footer { bottom: 0; } :host(.full) main { margin: 14px 0; }
     :host(.full:not(.awake)) header:not(:focus-within) { opacity: 0; transform: translateY(-100%); } :host(.full:not(.awake)) footer:not(:focus-within) { opacity: 0; transform: translateY(100%); }
     :host(.full:not(.awake)) main:not(.grab) { cursor: none; }
+    header .on { background: var(--accent-soft); color: var(--accent); }
+    /* chapters and pages: a small panel over the book, under the contents button */
+    .nav-back { position: absolute; inset: 0; z-index: 6; }
+    .nav { position: absolute; z-index: 7; top: 50px; left: 10px; width: min(360px, calc(100% - 20px)); max-height: calc(100% - 120px); display: flex; flex-direction: column;
+      background: var(--glass); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+    .jump { display: flex; align-items: center; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
+    .jump form { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; }
+    .jump input { width: 64px; padding: 4px 6px; text-align: center; }
+    .rows { overflow-y: auto; padding: 4px; }
+    .row { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 8px 10px; background: none; border: 0; border-radius: var(--radius-sm); text-align: left; font: 15px/1.3 var(--serif); color: var(--ink); }
+    .row:hover:not(:disabled) { background: var(--surface2); } .row.here { background: var(--accent-soft); color: var(--accent); }
+    .row:disabled { opacity: .5; }
+    .row .no { min-width: 1.6em; text-align: right; color: var(--muted); font-size: 13px; } .row .t { flex: 1; min-width: 0; }
+    .row .pg { color: var(--muted); font: 12px var(--font); font-variant-numeric: tabular-nums; }
     .measure { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; height: 0; width: 0; overflow: hidden; }
     .measure cb-flow { font-size: var(--fs); }
     .book { position: relative; }
@@ -130,7 +171,7 @@ const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } cat
     .gate wk-icon { color: var(--accent); } .gate h1 { margin: 12px 0 6px; } .gate p.muted { margin-bottom: 20px; } .gate .alt { margin: 16px 0 0 !important; text-align: center; }
     @media (max-width: 720px) { header { padding: 6px 8px; gap: 2px; } .ver, .live .lbl { display: none; } footer { padding: 4px 8px 8px; } .pos { min-width: 70px; } }
   `],
-  host: { '[style.--fs.px]': 'l().font', '[class.full]': 'full()', '[class.awake]': 'awake()', '(pointermove)': 'wake()', '(pointerdown)': 'wake()', '(document:fullscreenchange)': 'fullChanged()' },
+  host: { '[style.--fs.px]': 'l().font', '[class.full]': 'full()', '[class.awake]': 'awake() || nav()', '(pointermove)': 'wake()', '(pointerdown)': 'wake()', '(document:fullscreenchange)': 'fullChanged()' },
 })
 export class ReaderPage {
   readonly store = inject(BookStore);
@@ -249,6 +290,19 @@ export class ReaderPage {
     return !!at;
   }
   goKey(key: string) { this.go(this.viewOf(locate(this.pages(), key))); }
+
+  /* ---------- chapters and pages: the panel under the contents button ---------- */
+
+  readonly nav = signal(false);
+  /** The page box in the panel, counted like the footer (from 1). */
+  readonly pageNo = signal(1);
+  /** The chapter open now, if any. */
+  readonly here = computed(() => { const o = this.open(this.view()); return (o.right?.chapter ?? o.left?.chapter)?.id; });
+  pageAt(key: string) { return this.viewOf(locate(this.pages(), key)) + 1; }
+  toggleNav() { this.pageNo.set(this.view() + 1); this.nav.update(n => !n); }
+  /** A jump chosen by the reader, who then reads at their own pace. */
+  jump(view: number) { this.nav.set(false); this.follow.set(false); this.go(view); }
+  pick(key: string) { this.jump(this.viewOf(locate(this.pages(), key))); }
   openChapter(id: number) { this.follow.set(false); this.goKey(`text:${id}:0`); }
   toggleFollow() { this.follow.update(f => !f); }
   resize(by: number) { const z = Math.round((this.zoom() + by) * 10) / 10; this.zoom.set(z); save(ZOOM, String(z)); }
@@ -358,9 +412,11 @@ export class ReaderPage {
     if (this.dialogs.current() || (e.target as HTMLElement).closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowRight' || e.key === 'PageDown') this.turn(1);
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') this.turn(-1);
-    else if (e.key === 'Home') this.go(0);
-    else if (e.key === 'End') this.go(this.last());
+    else if (e.key === 'Home') this.jump(0);
+    else if (e.key === 'End') this.jump(this.last());
+    else if (e.key === 'c' || e.key === 'C') this.toggleNav();
     else if (e.key === 'f' || e.key === 'F') void this.toggleFull();
+    else if (e.key === 'Escape' && this.nav()) this.nav.set(false);
     else if (e.key === 'Escape' && this.full()) void this.toggleFull();
   }
   /** Turning by hand means reading at your own pace. */
