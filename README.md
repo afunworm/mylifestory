@@ -43,8 +43,11 @@ written. **Settings** decides who can read: people with an account (the default)
 
 **People** makes invite links (one account each, 7 days). Readers read; editors can also connect an assistant; admins do everything.
 
-**Settings, Cover pictures** takes a key for an image service with the OpenAI images API. With it, every chapter gets a cover when it
-is done.
+**Settings, Cover pictures** takes a key for Google Gemini (Nano Banana 2 unless you choose another model),
+or for OpenAI or a service with the same images API. With it, every chapter gets a cover when it
+is done. The book cover and the chapter covers each have default instructions and up to 8 reference photos (a style, a character's
+face), which are sent along every time. The assistant says what the picture should show; when it doesn't, the image service gets the
+chapter's text and chooses.
 
 ## API
 

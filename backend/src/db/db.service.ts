@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DATA_DIR } from '../common/util';
 
 export const DB_FILE = 'claudebook.sqlite';
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const NOW = `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
 /**
@@ -129,7 +129,17 @@ export class DbService implements OnModuleDestroy {
         );
       `);
     }
-    // Next change: `if (v < 3) { ... }` here, and SCHEMA_VERSION = 3.
+    if (v < 3) {
+      this.db.exec(`
+        -- Reference photos that go along when a cover is made.
+        CREATE TABLE cover_photos (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          kind TEXT NOT NULL,                             -- book | chapter
+          image TEXT NOT NULL                             -- file name in DATA_DIR/images
+        );
+      `);
+    }
+    // Next change: `if (v < 4) { ... }` here, and SCHEMA_VERSION = 4.
     if (v !== SCHEMA_VERSION) this.setMeta('schema', String(SCHEMA_VERSION));
   }
 }

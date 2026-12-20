@@ -120,11 +120,11 @@ Keys and app tokens only open the MCP server, act as the person who made them, a
 
 | Tool | What it does |
 | --- | --- |
-| `get_book` | Details and table of contents |
+| `get_book` | Details, table of contents, default cover instructions |
 | `update_book` | Title, subtitle, author, description, cover style |
 | `add_chapters` | Add chapters, at the end or at a place |
 | `get_chapter` | A chapter's text (Markdown) |
-| `write_chapter` | Append to a chapter or replace its text; `done: true` finishes it |
+| `write_chapter` | Append to a chapter or replace its text; `done: true` finishes it, `cover_prompt` says what its cover shows |
 | `edit_chapter` | Replace one exact passage |
 | `update_chapter` | Title, summary, status, place |
 | `delete_chapter` | Delete a chapter for good |
@@ -154,4 +154,9 @@ Admins only, with a session token.
 - `POST /api/people/invites` with `{ "role", "note" }`: returns the `link`, shown only this once
 - `DELETE /api/people/invites/{id}`
 - `GET` and `PUT /api/admin/settings`: the site's settings. Secrets never come back; `bookPasswordSaved` and `imageApiKeySaved` say
-  whether one is stored
+  whether one is stored. `bookCoverPrompt` and `chapterCoverPrompt` are the default cover instructions; an empty one goes back to the
+  original
+- `GET /api/admin/cover-photos`: the reference photos, `{ "book": [{ "id", "image" }], "chapter": […] }`
+- `POST /api/admin/cover-photos/{book or chapter}`: adds one; the body is the PNG, JPEG or WebP itself, with its `content-type`
+  (up to 12 MB, 8 photos each)
+- `DELETE /api/admin/cover-photos/{id}`

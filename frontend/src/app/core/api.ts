@@ -7,8 +7,10 @@ export interface Status { version: string; site: string; setup: boolean; bookAcc
 export interface Session { token: string; user: User }
 export interface SiteSettings { siteName: string; siteUrl: string; timezone: string;
   bookAccess: Access; bookPassword: string; bookPasswordSaved: boolean;
-  autoCovers: boolean; imageApiUrl: string; imageApiKey: string; imageApiKeySaved: boolean; imageModel: string; imageSize: string;
+  autoCovers: boolean; bookCoverPrompt: string; chapterCoverPrompt: string; imageProvider: 'gemini' | 'openai'; imageApiUrl: string; imageApiKey: string; imageApiKeySaved: boolean; imageModel: string; imageSize: string;
 }
+export type CoverKind = 'book' | 'chapter';
+export type CoverPhotos = Record<CoverKind, { id: number; image: string }[]>;
 export interface Person extends User { disabled: boolean }
 export interface Invite { id: number; role: Role; note: string; expiresAt: string; createdAt: string }
 export interface People { people: Person[]; invites: Invite[] }
@@ -41,8 +43,9 @@ export class Api {
 
   async req<T>(method: string, path: string, body?: unknown): Promise<T> {
     const headers = this.headers();
-    if (body !== undefined) headers['content-type'] = 'application/json';
-    const r = await fetch(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const file = body instanceof Blob;
+    if (body !== undefined) headers['content-type'] = file ? body.type : 'application/json';
+    const r = await fetch(`/api${path}`, { method, headers, body: body === undefined ? undefined : file ? body : JSON.stringify(body) });
     const data = await r.json().catch(() => null);
     if (!r.ok) {
       const msg = Array.isArray(data?.message) ? data.message.join(', ') : data?.message;
@@ -64,6 +67,9 @@ export class Api {
   logoutEverywhere = () => this.post<{ ok: true }>('/auth/logout-everywhere');
   settings = () => this.get<SiteSettings>('/admin/settings');
   saveSettings = (s: Partial<SiteSettings>) => this.put<SiteSettings>('/admin/settings', s);
+  coverPhotos = () => this.get<CoverPhotos>('/admin/cover-photos');
+  addCoverPhoto = (kind: CoverKind, file: File) => this.post<CoverPhotos>(`/admin/cover-photos/${kind}`, file);
+  removeCoverPhoto = (id: number) => this.del<CoverPhotos>(`/admin/cover-photos/${id}`);
 
   people = () => this.get<People>('/people');
   updatePerson = (id: number, p: { role?: Role; disabled?: boolean }) => this.patch<People>(`/people/${id}`, p);

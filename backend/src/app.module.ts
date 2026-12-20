@@ -3,7 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { DbService } from './db/db.service';
 import { SettingsService } from './settings/settings.service';
-import { SettingsController } from './settings/settings.controller';
+import { CoverPhotosController, SettingsController } from './settings/settings.controller';
 import { AuthService } from './auth/auth.service';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthController, PeopleController } from './auth/auth.controller';
@@ -17,7 +17,7 @@ import { secretFile } from './common/util';
 
 @Module({
   imports: [JwtModule.register({ secret: secretFile('jwt.secret', 'JWT_SECRET'), signOptions: { expiresIn: '30d' } })],
-  controllers: [AuthController, PeopleController, SettingsController, BookController, ConnectController, McpController],
+  controllers: [AuthController, PeopleController, SettingsController, CoverPhotosController, BookController, ConnectController, McpController],
   providers: [DbService, SettingsService, AuthService, BookService, CoversService, ConnectService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

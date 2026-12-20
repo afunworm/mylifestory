@@ -134,9 +134,16 @@ try {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   let asked = null;
   const images = createServer((req, res) => {
-    let body = '';
-    req.on('data', d => (body += d)).on('end', () => {
-      asked = { url: req.url, auth: req.headers.authorization, ...JSON.parse(body) };
+    const parts = [];
+    req.on('data', d => parts.push(d)).on('end', async () => {
+      const body = Buffer.concat(parts), form = !req.headers['content-type'].includes('json');
+      const sent = form ? await new Response(body, { headers: { 'content-type': req.headers['content-type'] } }).formData() : null;
+      asked = { url: req.url, auth: req.headers.authorization, googleKey: req.headers['x-goog-api-key'], ...(form ? { ...Object.fromEntries(sent), photos: sent.getAll('image[]') } : JSON.parse(body)) };
+      if (req.url.endsWith('/interactions')) {
+        const no = asked.input.at(-1).text.includes('FAIL'), content = no ? [{ type: 'text', text: 'I would rather not' }] : [{ type: 'image', mime_type: 'image/png', data: png }];
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ steps: [{ type: 'thought' }, { type: 'model_output', content }] }));
+      }
       const bad = asked.prompt.includes('FAIL');
       res.writeHead(bad ? 400 : 200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(bad ? { error: { message: 'refused' } } : { data: [{ b64_json: png }] }));
@@ -152,11 +159,12 @@ try {
     return {};
   };
   ok((await tool('generate_cover')).bad, 'covers: generating needs an image service');
-  r = await call('PUT', '/api/admin/settings', { imageApiUrl: `http://${process.env.IMAGE_HOST || '127.0.0.1'}:${images.address().port}/v1`, imageApiKey: 'sk-smoke' }, admin);
-  ok(r.json?.imageApiKeySaved === true && r.json.imageApiKey === '', 'settings: the image key never comes back');
+  r = await call('PUT', '/api/admin/settings', { imageProvider: 'openai', imageApiUrl: `http://${process.env.IMAGE_HOST || '127.0.0.1'}:${images.address().port}/v1`, imageApiKey: 'sk-smoke' }, admin);
+  ok(r.json?.imageProvider === 'openai' && r.json?.imageApiKeySaved === true && r.json.imageApiKey === '', 'settings: the image key never comes back');
   await tool('update_chapter', { chapter_id: one, status: 'done' });
   const cover = await coverOf(one);
   ok(cover.state === 'ready' && cover.image.endsWith('.png') && asked?.auth === 'Bearer sk-smoke' && asked.prompt.includes('secret plan'), 'covers: a done chapter gets one by itself');
+  ok(asked?.url === '/v1/images/generations' && asked.prompt.includes('*$& bright*') && asked.prompt.includes('Read the chapter'), 'covers: without an idea, the image service gets the chapter to choose from');
   r = await fetch(`${base}/api/book/images/${cover.image}`);
   ok(r.status === 200 && r.headers.get('content-type') === 'image/png' && r.headers.get('content-security-policy')?.includes('sandbox'), 'covers: served');
   await tool('generate_cover', { chapter_id: one, prompt: 'FAIL' });
@@ -164,6 +172,43 @@ try {
   ok(failedCover.state === 'failed' && failedCover.error.includes('refused') && failedCover.image === cover.image, 'covers: a failure says why and keeps the old picture');
   ok((await tool('set_cover', { svg: '<p>no</p>' })).bad && (await tool('set_cover', { image_base64: 'aGVsbG8=' })).bad, 'covers: refuses what is not a picture');
   ok(!(await tool('set_cover', { svg: '<svg viewBox="0 0 2 3"><rect width="2" height="3"/></svg>' })).bad && (await coverOf()).image.endsWith('.svg'), 'covers: takes an SVG for the book');
+
+  const photo = (kind, data, type = 'image/png', t = admin) => fetch(`${base}/api/admin/cover-photos/${kind}`, { method: 'POST', headers: { 'content-type': type, authorization: `Bearer ${t}` }, body: data });
+  ok((await photo('chapter', Buffer.from(png, 'base64'), 'image/png', bob)).status === 403, 'cover photos: admins only');
+  ok((await photo('chapter', 'not a picture')).status === 400 && (await photo('other', Buffer.from(png, 'base64'))).status === 400 && (await photo('chapter', '{}', 'application/json')).status === 400, 'cover photos: refuses anything else');
+  await photo('chapter', Buffer.from(png, 'base64'));
+  r = await (await photo('chapter', Buffer.from(png, 'base64'))).json();
+  ok(r.chapter?.length === 2 && r.book.length === 0 && (await fetch(base + r.chapter[0].image)).status === 200, 'cover photos: added');
+  const [p1, p2] = r.chapter;
+  r = await call('PUT', '/api/admin/settings', { chapterCoverPrompt: 'HOUSE STYLE', bookCoverPrompt: 'BOOK STYLE' }, admin);
+  ok(r.json?.chapterCoverPrompt === 'HOUSE STYLE', 'settings: cover instructions');
+  r = (await tool('get_book')).json?.coverDefaults;
+  ok(r?.chapter.instructions === 'HOUSE STYLE' && r.chapter.referencePhotos === 2 && r.book.referencePhotos === 0, 'mcp: get_book tells the cover defaults');
+  const [four] = (await tool('add_chapters', { chapters: [{ title: 'Four' }] })).json.added;
+  await tool('write_chapter', { chapter_id: four, mode: 'append', content: 'The unsent text.', done: true, cover_prompt: 'a red kite' });
+  ok((await coverOf(four)).state === 'ready' && asked.url === '/v1/images/edits' && asked.photos?.length === 2 && asked.photos[0].type === 'image/png', 'covers: reference photos go along');
+  ok(asked.prompt.startsWith('HOUSE STYLE') && asked.prompt.includes('Show this: a red kite') && !asked.prompt.includes('unsent'), "covers: the instructions, then the writer's idea");
+  await tool('generate_cover');
+  await coverOf();
+  ok(asked.url === '/v1/images/generations' && asked.prompt.startsWith('BOOK STYLE'), 'covers: the book has its own instructions and photos');
+
+  r = await call('PUT', '/api/admin/settings', { imageProvider: 'gemini' }, admin);
+  ok(r.json?.imageApiKeySaved === false && r.json.imageApiUrl === '', "settings: another image service never gets the old one's key");
+  ok((await call('PUT', '/api/admin/settings', { imageSize: '1024x1536' }, admin)).status === 400, 'settings: sizes fit the service');
+  await call('PUT', '/api/admin/settings', { imageApiUrl: `http://${process.env.IMAGE_HOST || '127.0.0.1'}:${images.address().port}/v1beta`, imageApiKey: 'g-smoke' }, admin);
+  await tool('generate_cover', { chapter_id: four, prompt: 'a blue kite' });
+  ok((await coverOf(four)).state === 'ready' && asked.url === '/v1beta/interactions' && asked.googleKey === 'g-smoke' && !asked.auth && asked.model === 'gemini-3.1-flash-image' && asked.store === false, 'covers: Gemini makes one');
+  ok(asked.input?.length === 3 && asked.input[0].type === 'image' && asked.input[0].data === png && asked.input[2].text.includes('a blue kite') && asked.response_format.aspect_ratio === '2:3', 'covers: Gemini gets the photos and the instructions');
+  await tool('generate_cover', { chapter_id: four, prompt: 'FAIL' });
+  r = await coverOf(four);
+  ok(r.state === 'failed' && r.error.includes('rather not'), 'covers: when Gemini refuses, its reason shows');
+
+  await call('DELETE', `/api/admin/cover-photos/${p1.id}`, null, admin);
+  r = await call('DELETE', `/api/admin/cover-photos/${p2.id}`, null, admin);
+  ok(r.json?.chapter.length === 0 && (await fetch(base + p1.image)).status === 404, 'cover photos: removed with their files');
+  r = await call('PUT', '/api/admin/settings', { chapterCoverPrompt: '' }, admin);
+  ok(r.json?.chapterCoverPrompt.includes('Read the chapter'), 'settings: emptying the instructions brings the original back');
+  await tool('delete_chapter', { chapter_id: four });
   images.close();
 
   /* ---------- reading ---------- */

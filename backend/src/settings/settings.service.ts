@@ -3,6 +3,12 @@ import crypto from 'node:crypto';
 import { DbService } from '../db/db.service';
 import { bool, clampStr, json, secretFile } from '../common/util';
 
+export type ImageProvider = 'gemini' | 'openai';
+export const IMAGE_DEFAULTS: Record<ImageProvider, { url: string; model: string; size: string }> = {
+  gemini: { url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.1-flash-image', size: '1K' },
+  openai: { url: 'https://api.openai.com/v1', model: 'gpt-image-2.6-sunburst', size: '1024x1536' },
+};
+
 /** Every site setting. Add new ones here with a default (and in validate()), not as env vars. */
 export interface Settings {
   siteName: string;
@@ -15,16 +21,24 @@ export interface Settings {
   bookPassword: string;
   /** make a cover as soon as a chapter is done */
   autoCovers: boolean;
-  /** an OpenAI-compatible image API: POST <imageApiUrl>/images/generations */
+  /** what the image service is always told, for the cover of the book and for those of its chapters */
+  bookCoverPrompt: string;
+  chapterCoverPrompt: string;
+  /** gemini: Google's Interactions API. openai: OpenAI's images API, which other services speak too */
+  imageProvider: ImageProvider;
+  /** address, model and size: empty means the provider's default (IMAGE_DEFAULTS) */
   imageApiUrl: string;
   imageApiKey: string;
   imageModel: string;
   imageSize: string;
 }
 
+const COVER_RULES = 'Painterly, atmospheric book illustration with a limited palette. Portrait format, filled to the edges. No text, letters, titles, borders or watermarks in the picture.';
 const DEFAULTS: Settings = {
   siteName: 'Claude Book', siteUrl: '', timezone: 'UTC', bookAccess: 'members', bookPassword: '',
-  autoCovers: true, imageApiUrl: 'https://api.openai.com/v1', imageApiKey: '', imageModel: 'gpt-image-2', imageSize: '1024x1536',
+  bookCoverPrompt: `Make the front cover art of a book. From what you are told about it, choose the one image that captures the whole book and makes people want to open it. ${COVER_RULES}`,
+  chapterCoverPrompt: `Make the full-page picture that opens a chapter of a book. Read the chapter, decide which moment, place or object fits it best, and show that one thing. Don't give away how it ends. ${COVER_RULES}`,
+  autoCovers: true, imageProvider: 'gemini', imageApiUrl: '', imageApiKey: '', imageModel: '', imageSize: '',
 };
 
 /** Settings that are secrets (passwords, tokens, keys): encrypted at rest and never sent to the browser. */
@@ -55,9 +69,17 @@ export class SettingsService {
   get(): Settings {
     if (this.cache) return this.cache;
     const saved = json<Partial<Settings>>(this.dbs.get<{ v: string }>(`SELECT v FROM settings WHERE k = 'site'`)?.v, {});
+    // Before 0.3.0 there was only the OpenAI kind, saved with its defaults. Keep it where it was in use.
+    if (Object.keys(saved).length && !saved.imageProvider) Object.assign(saved, saved.imageApiKey ? { imageProvider: 'openai' } : { imageApiUrl: '', imageModel: '', imageSize: '' });
     const s = { ...DEFAULTS, ...saved } as Settings;
     for (const k of SECRET_FIELDS) (s as any)[k] = open(String(s[k] ?? ''));
     return (this.cache = s);
+  }
+
+  /** The image service to use, with the defaults filled in. */
+  image() {
+    const s = this.get(), d = IMAGE_DEFAULTS[s.imageProvider];
+    return { provider: s.imageProvider, key: s.imageApiKey, url: s.imageApiUrl || d.url, model: s.imageModel || d.model, size: s.imageSize || d.size };
   }
 
   /** Stands for the current book password inside reader tokens, so changing the password ends them. */
@@ -88,15 +110,22 @@ export class SettingsService {
       next.bookAccess = patch.bookAccess as Settings['bookAccess'];
     }
     if ('autoCovers' in patch) next.autoCovers = bool(patch.autoCovers);
+    for (const k of ['bookCoverPrompt', 'chapterCoverPrompt'] as const) if (k in patch) next[k] = clampStr(patch[k], 6000) || DEFAULTS[k];
+    if ('imageProvider' in patch) {
+      if (!Object.hasOwn(IMAGE_DEFAULTS, String(patch.imageProvider))) throw new BadRequestException('Image service: gemini or openai');
+      next.imageProvider = patch.imageProvider as ImageProvider;
+      // One service's key must never be sent to another, and its model and size mean nothing there.
+      if (next.imageProvider !== cur.imageProvider) next.imageApiKey = next.imageApiUrl = next.imageModel = next.imageSize = '';
+    }
     if ('imageApiUrl' in patch) {
-      const u = clampStr(patch.imageApiUrl, 300).replace(/\/+$/, '') || DEFAULTS.imageApiUrl;
-      if (!/^https?:\/\/[^\s/]+/.test(u)) throw new BadRequestException('Image API address must start with https:// (or http://)');
+      const u = clampStr(patch.imageApiUrl, 300).replace(/\/+$/, '');
+      if (u && !/^https?:\/\/[^\s/]+/.test(u)) throw new BadRequestException('Image API address must start with https:// (or http://)');
       next.imageApiUrl = u;
     }
-    if ('imageModel' in patch) next.imageModel = clampStr(patch.imageModel, 100) || DEFAULTS.imageModel;
+    if ('imageModel' in patch) next.imageModel = clampStr(patch.imageModel, 100);
     if ('imageSize' in patch) {
-      const z = clampStr(patch.imageSize, 20) || DEFAULTS.imageSize;
-      if (!/^(auto|\d{2,5}x\d{2,5})$/.test(z)) throw new BadRequestException('Image size looks like 1024x1536');
+      const z = clampStr(patch.imageSize, 20), gemini = next.imageProvider === 'gemini';
+      if (z && !(gemini ? /^(512|1K|2K|4K)$/ : /^(auto|\d{2,5}x\d{2,5})$/).test(z)) throw new BadRequestException(gemini ? 'Image size: 512, 1K, 2K or 4K' : 'Image size looks like 1024x1536');
       next.imageSize = z;
     }
     // A secret is only replaced when a new value is typed (the browser never has the old one).

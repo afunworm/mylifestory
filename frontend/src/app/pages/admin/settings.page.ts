@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Toasts } from '../../../wormkit/angular';
-import { Api, SiteSettings } from '../../core/api';
+import { Icon, Toasts } from '../../../wormkit/angular';
+import { Api, CoverKind, CoverPhotos, SiteSettings } from '../../core/api';
 import { Auth } from '../../core/auth';
 
 /** Site settings (admins). New settings: add them to SettingsService on the server, to SiteSettings in core/api.ts, and a field here. */
 @Component({
   selector: 'cb-settings',
-  imports: [FormsModule],
+  imports: [FormsModule, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page narrow">
@@ -32,13 +32,35 @@ import { Auth } from '../../core/auth';
         <div class="card">
           <h2>Cover pictures</h2><div class="sub">An image service that makes covers for chapters and the book. Optional: the assistant can also draw covers itself.</div>
           <label class="switch"><input type="checkbox" [(ngModel)]="s.autoCovers" /><span></span> Make a cover when a chapter is done</label>
-          <div class="field"><label for="ik">API key</label><input id="ik" type="password" autocomplete="off" [(ngModel)]="s.imageApiKey" [placeholder]="s.imageApiKeySaved ? 'Saved. Type to change it' : 'No key yet'" /><div class="hint">Kept encrypted. Each picture is billed to this key. The chapter's title and its summary (or first lines) are sent to the service.</div></div>
-          <div class="field"><label for="iu">API address</label><input id="iu" [(ngModel)]="s.imageApiUrl" /><div class="hint">OpenAI, or any service with the same /images/generations API. Default https://api.openai.com/v1.</div></div>
-          <div class="field"><label for="im">Model</label><input id="im" [(ngModel)]="s.imageModel" /><div class="hint">Default gpt-image-2.</div></div>
-          <div class="field"><label for="is">Size</label><input id="is" [(ngModel)]="s.imageSize" /><div class="hint">Portrait works best. Default 1024x1536.</div></div>
+          <div class="field"><label for="ip">Image service</label><select id="ip" [ngModel]="s.imageProvider" (ngModelChange)="provider($event)"><option value="gemini">Google Gemini (Nano Banana)</option><option value="openai">OpenAI, or a service with the same API</option></select></div>
+          <div class="field"><label for="ik">API key</label><input id="ik" type="password" autocomplete="off" [(ngModel)]="s.imageApiKey" [placeholder]="s.imageApiKeySaved ? 'Saved. Type to change it' : 'No key yet'" /><div class="hint">Kept encrypted. Each picture is billed to this key. The text of the chapter, the instructions and the reference photos below are sent to the service.</div></div>
+          <div class="field"><label for="iu">API address</label><input id="iu" [(ngModel)]="s.imageApiUrl" [placeholder]="defaults[s.imageProvider].url" /><div class="hint">Leave empty for the usual one.</div></div>
+          <div class="field"><label for="im">Model</label><input id="im" [(ngModel)]="s.imageModel" [placeholder]="defaults[s.imageProvider].model" /><div class="hint">{{ defaults[s.imageProvider].modelHint }}</div></div>
+          <div class="field"><label for="is">Size</label><input id="is" [(ngModel)]="s.imageSize" [placeholder]="defaults[s.imageProvider].size" /><div class="hint">{{ defaults[s.imageProvider].sizeHint }}</div></div>
         </div>
+        @for (k of kinds; track k.kind) {
+          <div class="card">
+            <h2>{{ k.title }}</h2><div class="sub">{{ k.sub }}</div>
+            <div class="field"><label [for]="k.field">Default instructions</label><textarea [id]="k.field" rows="6" maxlength="6000" [(ngModel)]="s[k.field]"></textarea>
+              <div class="hint">{{ k.hint }} Empty it and save to get the original back.</div></div>
+            <div class="field"><label>Reference photos</label>
+              <div class="photos">
+                @for (p of photos()?.[k.kind]; track p.id) { <div class="photo"><img [src]="p.image" alt="Reference photo" /><button class="icon sm" (click)="removePhoto(p.id)" aria-label="Remove this photo" title="Remove"><wk-icon name="x" [size]="14" /></button></div> }
+                <label class="add" [class.busy]="uploading()">@if (uploading() === k.kind) { <span class="spinner"></span> } @else { <wk-icon name="plus" /> }
+                  <input type="file" accept="image/png,image/jpeg,image/webp" multiple [disabled]="!!uploading()" (change)="addPhotos(k.kind, $any($event.target))" [attr.aria-label]="'Add photos: ' + k.title" /></label>
+              </div>
+              <div class="hint">Sent along each time, e.g. for a style or a character's face. Say in the instructions what they are for. Up to 8; PNG, JPEG or WebP. Saved at once.</div></div>
+          </div>
+        }
       } @else { <div class="row"><span class="spinner"></span> Loading…</div> }
     </div>`,
+  styles: [`
+    .photos { display: flex; flex-wrap: wrap; gap: 10px; }
+    .photo, .add { position: relative; width: 92px; height: 92px; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--line2); }
+    .photo img { width: 100%; height: 100%; object-fit: cover; display: block; } .photo button { position: absolute; top: 4px; right: 4px; }
+    .add { display: grid; place-items: center; margin: 0; border-style: dashed; color: var(--muted); cursor: pointer; } .add:hover, .add:focus-within { border-color: var(--accent); color: var(--accent); } .add.busy { cursor: default; }
+    .add input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: inherit; }
+  `],
 })
 export class SettingsPage {
   private api = inject(Api);
@@ -46,8 +68,33 @@ export class SettingsPage {
   private toasts = inject(Toasts);
   readonly s = signal<SiteSettings | null>(null);
   readonly busy = signal(false);
+  readonly photos = signal<CoverPhotos | null>(null);
+  /** Which photos are on their way. */
+  readonly uploading = signal<CoverKind | ''>('');
+  readonly defaults = {
+    gemini: { url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.1-flash-image', modelHint: 'Empty: gemini-3.1-flash-image, which is Nano Banana 2.', size: '1K', sizeHint: '512, 1K, 2K or 4K; always portrait, 2:3. Bigger costs more. Empty: 1K.' },
+    openai: { url: 'https://api.openai.com/v1', model: 'gpt-image-2.6-sunburst', modelHint: 'Empty: gpt-image-2.6-sunburst.', size: '1024x1536', sizeHint: 'Portrait works best. Empty: 1024x1536.' },
+  };
+  readonly kinds = [
+    { kind: 'book', field: 'bookCoverPrompt', title: 'The cover of the book', sub: 'What the image service is always told when it makes the book cover.', hint: 'The title and author are printed over the picture, so it needs no text. The book\'s details are added by themselves.' },
+    { kind: 'chapter', field: 'chapterCoverPrompt', title: 'Chapter covers', sub: 'What it is always told when it makes the picture that opens a chapter.', hint: 'The assistant that wrote the chapter says what to show; when it doesn\'t, the image service reads the chapter and chooses.' },
+  ] as const;
 
-  constructor() { this.api.settings().then(s => this.s.set(s), e => this.toasts.bad(e)); }
+  constructor() {
+    this.api.coverPhotos().then(p => this.photos.set(p), e => this.toasts.bad(e));
+    this.api.settings().then(s => this.s.set(s), e => this.toasts.bad(e));
+  }
+
+  /** Another service: the key, address, model and size of the old one mean nothing there (the server drops them too). */
+  provider(p: SiteSettings['imageProvider']) { this.s.update(s => s && { ...s, imageProvider: p, imageApiKey: '', imageApiKeySaved: false, imageApiUrl: '', imageModel: '', imageSize: '' }); }
+
+  async addPhotos(kind: CoverKind, input: HTMLInputElement) {
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    this.uploading.set(kind);
+    try { for (const f of files) this.photos.set(await this.api.addCoverPhoto(kind, f)); } catch (e) { this.toasts.bad(e); } finally { this.uploading.set(''); }
+  }
+  async removePhoto(id: number) { try { this.photos.set(await this.api.removeCoverPhoto(id)); } catch (e) { this.toasts.bad(e); } }
 
   async save() {
     const s = this.s(); if (!s) return;

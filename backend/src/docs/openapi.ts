@@ -41,6 +41,9 @@ export function openapi(base: string, site: string, version: string) {
       '/people/{id}': { patch: op('Change a role, or turn an account off (admins)', signedIn, { parameters: id, requestBody: body({ role, disabled: { type: 'boolean' } }) }), delete: op('Remove a person (admins)', signedIn, { parameters: id }) },
       '/people/invites': { post: op('Make an invite link (admins)', signedIn, { requestBody: body({ role, note: text }, ['role']) }, 201) },
       '/people/invites/{id}': { delete: op('Withdraw an invite (admins)', signedIn, { parameters: id }) },
+      '/admin/cover-photos': { get: op('Reference photos for covers (admins)', signedIn) },
+      '/admin/cover-photos/{kind}': { post: op('Add a reference photo (admins)', signedIn, { parameters: [{ name: 'kind', in: 'path', required: true, schema: { enum: ['book', 'chapter'] } }], requestBody: { required: true, content: { 'image/*': { schema: { type: 'string', format: 'binary' } } } } }, 201) },
+      '/admin/cover-photos/{id}': { delete: op('Remove a reference photo (admins)', signedIn, { parameters: id }) },
       '/admin/settings': { get: op('Site settings (admins)', signedIn), put: op('Change site settings (admins)', signedIn, { requestBody: body({}) }) },
     },
   };
