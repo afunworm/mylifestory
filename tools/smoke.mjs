@@ -110,7 +110,7 @@ try {
   r = await call('POST', '/api/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' }, key);
   ok(r.status === 202, 'mcp: notifications get no answer');
   r = await rpc('tools/list');
-  ok(r.result?.tools.length === 17 && r.result.tools.every(t => t.inputSchema && !('admin' in t)), 'mcp: lists the tools');
+  ok(r.result?.tools.length === 20 && r.result.tools.every(t => t.inputSchema && !('admin' in t)), 'mcp: lists the tools');
 
   await tool('update_book', { title: 'The Smoke', author: 'A. Tester', description: 'A test.' });
   r = await tool('add_chapters', { chapters: [{ title: 'One', summary: 'secret plan' }, { title: 'Two' }, { title: 'Three' }] });
@@ -243,6 +243,32 @@ try {
   await tool('delete_chapter', { chapter_id: five });
   await tool('delete_chapter', { chapter_id: four });
   ok(kept && (await fetch(base + kept)).status === 404, 'pictures: go with their chapter');
+
+  /* ---------- revisions ---------- */
+  const [six] = (await tool('add_chapters', { chapters: [{ title: 'Six', content: 'Draft one.' }] })).json.added;
+  const revisions = async () => (await tool('list_revisions', { chapter_id: six })).json;
+  await tool('write_chapter', { chapter_id: six, mode: 'append', content: 'Its end.' });
+  ok((await revisions()).length === 0, 'revisions: writing on makes none');
+  await tool('write_chapter', { chapter_id: six, mode: 'replace', content: 'Draft two.' });
+  await tool('edit_chapter', { chapter_id: six, old_text: 'two', new_text: 'three' });
+  r = await revisions();
+  ok(r.length === 2 && r[0].replacedBy === 'Passage changed: "two"' && r[1].words === 4 && !('content' in r[0]), 'revisions: one for each change, newest first');
+  const first = r[1].revision_id;
+  ok((await tool('get_revision', { revision_id: first })).json?.content === 'Draft one.\n\nIts end.', 'revisions: get_revision has the old text');
+  await tool('restore_revision', { revision_id: first });
+  ok((await chapter(six)).content === 'Draft one.\n\nIts end.' && (await tool('get_revision', { revision_id: (await revisions())[0].revision_id })).json.content === 'Draft three.', 'revisions: restored, and what it replaced is kept');
+  await tool('restore_revision', { revision_id: first });
+  ok((await revisions()).length === 3, 'revisions: restoring the same text again changes nothing');
+  await tool('update_chapter', { chapter_id: six, status: 'done' });
+  await tool('write_chapter', { chapter_id: six, mode: 'append', content: 'An afterthought.', done: true });
+  ok((await revisions())[0].replacedBy === 'Text added at the end', 'revisions: adding to a finished chapter makes one');
+  r = (await tool('add_picture', { chapter_id: six, after: 'Draft one', svg: '<svg viewBox="0 0 2 2"></svg>' })).json;
+  await tool('remove_picture', { picture_id: r.picture_id });
+  await tool('restore_revision', { revision_id: (await revisions())[0].revision_id });
+  ok((await chapter(six)).content === 'Draft one.\n\nIts end.\n\nAn afterthought.', "revisions: a deleted picture doesn't come back as an empty place");
+  const last = (await revisions())[0].revision_id;
+  await tool('delete_chapter', { chapter_id: six });
+  ok((await tool('get_revision', { revision_id: last })).bad && (await tool('restore_revision', { revision_id: last })).bad, 'revisions: go with their chapter');
   images.close();
 
   /* ---------- reading ---------- */

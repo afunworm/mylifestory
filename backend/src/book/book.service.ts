@@ -10,6 +10,8 @@ export type CoverState = 'none' | 'generating' | 'ready' | 'failed';
 /** `covers.owner` for the cover of the book itself (chapter ids start at 1). */
 export const BOOK = 0;
 const MAX_CHAPTER = 1_000_000;
+/** Old versions kept per chapter; the oldest go first. */
+const MAX_REVISIONS = 100;
 
 export interface Cover { image: string; state: CoverState; error: string; prompt: string }
 export type Shape = 'landscape' | 'portrait' | 'square';
@@ -18,6 +20,7 @@ export const SHAPES: Shape[] = ['landscape', 'portrait', 'square'];
 export interface Picture extends Cover { id: number; chapter_id: number; shape: Shape }
 export interface BookRow { title: string; subtitle: string; author: string; description: string; cover_style: string; rev: number }
 export interface ChapterRow { id: number; position: number; title: string; summary: string; content: string; status: Status; rev: number; updated_at: string }
+export interface RevisionRow { id: number; chapter_id: number; content: string; change: string; created_at: string }
 export interface NewChapter { title?: unknown; summary?: unknown; content?: unknown; status?: unknown }
 
 const NO_COVER: Cover = { image: '', state: 'none', error: '', prompt: '' };
@@ -92,6 +95,17 @@ export class BookService {
     return this.pictures(c.id).map(({ chapter_id, image, ...p }) => ({ ...p, placed: placed.includes(p.id) }));
   }
 
+  /** Earlier versions of a chapter's text, newest first, without the text. */
+  revisions(chapterId: unknown) {
+    return this.dbs.all<RevisionRow>('SELECT * FROM revisions WHERE chapter_id = ? ORDER BY id DESC', this.chapter(chapterId).id)
+      .map(r => ({ revision_id: r.id, words: words(r.content), replacedAt: r.created_at, replacedBy: r.change }));
+  }
+  revision(id: unknown): RevisionRow {
+    const r = this.dbs.get<RevisionRow>('SELECT * FROM revisions WHERE id = ?', Number(id) || 0);
+    if (!r) throw new NotFoundException(`There is no revision with id ${id}; list_revisions lists those of a chapter`);
+    return r;
+  }
+
   search(query: unknown) {
     const q = clampStr(query, 200).toLowerCase();
     if (!q) throw new BadRequestException('What should I look for?');
@@ -157,7 +171,7 @@ export class BookService {
     if (mode !== 'append' && mode !== 'replace') throw new BadRequestException('mode: append or replace');
     const c = this.chapter(id), add = this.text(content);
     if (!add.trim()) throw new BadRequestException('There is no text in content');
-    this.save(c, mode === 'append' && c.content.trim() ? `${c.content.trimEnd()}\n\n${add.trimStart()}` : add, done ? 'done' : 'writing');
+    this.save(c, mode === 'append' && c.content.trim() ? `${c.content.trimEnd()}\n\n${add.trimStart()}` : add, done ? 'done' : 'writing', mode === 'append' ? 'Text added at the end' : 'All of the text replaced');
   }
 
   /** Replaces one passage, which has to appear exactly once. A done chapter stays done. */
@@ -167,7 +181,16 @@ export class BookService {
     if (n !== 1) throw new BadRequestException(n ? `old_text appears ${n} times; include more of the text around it` : 'old_text is not in this chapter; read it with get_chapter and copy the passage exactly');
     const i = c.content.indexOf(find);
     const next = c.content.slice(0, i) + String(newText ?? '').replace(/\r\n?/g, '\n') + c.content.slice(i + find.length);
-    this.save(c, next, next.trim() ? c.status : 'planned');
+    this.save(c, next, next.trim() ? c.status : 'planned', `Passage changed: "${clampStr(find, 80).replace(/\s+/g, ' ')}"`);
+  }
+
+  /** Brings an earlier version of the text back. What it replaces is kept too, so this can be undone. Returns the chapter's id. */
+  restore(id: unknown): number {
+    const r = this.revision(id), c = this.chapter(r.chapter_id), own = new Set(this.pictures(c.id).map(p => p.id));
+    // A picture deleted or moved to another chapter since then doesn't come back with the text.
+    const content = r.content.replace(PICTURE_LINE, (line, _, n) => (own.has(Number(n)) ? line : '')).replace(/\n{3,}/g, '\n\n');
+    this.save(c, content, c.status === 'planned' ? 'writing' : c.status, `Revision ${r.id} restored`);
+    return c.id;
   }
 
   /** Puts a new picture after the paragraph that has the passage `after` in it (exactly once), or at the end of the chapter. */
@@ -181,7 +204,7 @@ export class BookService {
     const caption = clampStr(o.caption, 300).replace(/\s+/g, ' ').replace(/[[\]\\]/g, '\\$&');
     return this.dbs.tx(() => {
       const made = Number(this.dbs.run('INSERT INTO pictures (chapter_id, shape) VALUES (?, ?)', c.id, shape).lastInsertRowid);
-      this.save(c, `${c.content.slice(0, at).trimEnd()}\n\n![${caption}](picture:${made})\n\n${c.content.slice(at).trimStart()}`.trimEnd(), c.status);
+      this.save(c, `${c.content.slice(0, at).trimEnd()}\n\n![${caption}](picture:${made})\n\n${c.content.slice(at).trimStart()}`.trimEnd(), c.status, 'Picture added');
       return this.picture(made);
     });
   }
@@ -197,7 +220,7 @@ export class BookService {
     const p = this.picture(id), c = this.chapter(p.chapter_id);
     const content = c.content.replace(PICTURE_LINE, (line, _, n) => (Number(n) === id ? '' : line)).replace(/\n{3,}/g, '\n\n').trimEnd();
     this.dbs.run('DELETE FROM pictures WHERE id = ?', id);
-    this.save(c, content, c.status);
+    this.save(c, content, c.status, 'Picture removed');
   }
 
   /** Returns the cover's file name, for the caller to delete. */
@@ -231,8 +254,14 @@ export class BookService {
 
   /* ---------- helpers ---------- */
 
-  private save(c: ChapterRow, content: string, status: Status) {
+  /** `change` says in words what happened, for the list of revisions. */
+  private save(c: ChapterRow, content: string, status: Status, change: string) {
     if (content.length > MAX_CHAPTER) throw new BadRequestException(`A chapter can have up to ${MAX_CHAPTER.toLocaleString('en')} characters; split it`);
+    // Adding to the end of an unfinished chapter loses nothing, so writing in parts doesn't fill the list.
+    if (c.content.trim() && content !== c.content && (c.status === 'done' || !content.startsWith(c.content.trimEnd()))) {
+      this.dbs.run('INSERT INTO revisions (chapter_id, content, change) VALUES (?, ?, ?)', c.id, c.content, change);
+      this.dbs.run('DELETE FROM revisions WHERE chapter_id = ? AND id NOT IN (SELECT id FROM revisions WHERE chapter_id = ? ORDER BY id DESC LIMIT ?)', c.id, c.id, MAX_REVISIONS);
+    }
     this.dbs.run('UPDATE chapters SET content = ?, status = ? WHERE id = ?', content, status, c.id);
     // A picture belongs to the chapter its line was last put in, so a passage can move to another chapter with its pictures.
     for (const p of pictureIds(content)) this.dbs.run('UPDATE pictures SET chapter_id = ? WHERE id = ?', c.id, p);

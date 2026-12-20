@@ -33,6 +33,7 @@ the book open see the text appear without reloading.
 | --- | --- |
 | `get_book`, `update_book`, `search_book` | Details, table of contents, finding a passage |
 | `add_chapters`, `get_chapter`, `write_chapter`, `edit_chapter`, `update_chapter`, `delete_chapter` | Chapters (planned, writing, done) |
+| `list_revisions`, `get_revision`, `restore_revision` | Earlier versions of a chapter's text: every change that replaces text keeps the one before it (the last 100 per chapter) |
 | `generate_cover`, `set_cover` | Covers for chapters and the book: from an image service, or a picture the assistant drew |
 | `add_picture`, `redo_picture`, `remove_picture` | Pictures between the paragraphs, made by the image service or drawn by the assistant |
 | `list_people`, `invite_person`, `remove_access` | Admins only |

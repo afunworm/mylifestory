@@ -126,6 +126,9 @@ Keys and app tokens only open the MCP server, act as the person who made them, a
 | `get_chapter` | A chapter's text (Markdown) |
 | `write_chapter` | Append to a chapter or replace its text; `done: true` finishes it, `cover_prompt` says what its cover shows |
 | `edit_chapter` | Replace one exact passage |
+| `list_revisions` | Earlier versions of a chapter's text (the last 100), kept whenever text is replaced |
+| `get_revision` | The text of an earlier version |
+| `restore_revision` | Bring an earlier version back; the text it replaces is kept too |
 | `update_chapter` | Title, summary, status, place |
 | `delete_chapter` | Delete a chapter for good |
 | `search_book` | Find a word or phrase |

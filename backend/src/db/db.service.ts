@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DATA_DIR } from '../common/util';
 
 export const DB_FILE = 'claudebook.sqlite';
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const NOW = `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
 /**
@@ -154,7 +154,20 @@ export class DbService implements OnModuleDestroy {
         CREATE INDEX pictures_chapter ON pictures (chapter_id);
       `);
     }
-    // Next change: `if (v < 5) { ... }` here, and SCHEMA_VERSION = 5.
+    if (v < 5) {
+      this.db.exec(`
+        -- The text a chapter had before each change that replaced some of it.
+        CREATE TABLE revisions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+          content TEXT NOT NULL,
+          change TEXT NOT NULL,                           -- what replaced it, in words
+          created_at TEXT NOT NULL DEFAULT ${NOW}
+        );
+        CREATE INDEX revisions_chapter ON revisions (chapter_id);
+      `);
+    }
+    // Next change: `if (v < 6) { ... }` here, and SCHEMA_VERSION = 6.
     if (v !== SCHEMA_VERSION) this.setMeta('schema', String(SCHEMA_VERSION));
   }
 }
