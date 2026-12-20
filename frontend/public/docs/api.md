@@ -129,8 +129,11 @@ Keys and app tokens only open the MCP server, act as the person who made them, a
 | `update_chapter` | Title, summary, status, place |
 | `delete_chapter` | Delete a chapter for good |
 | `search_book` | Find a word or phrase |
-| `generate_cover` | Have the image service make a cover |
+| `generate_cover` | Have the image service make a cover, or make it again |
 | `set_cover` | Use an SVG, PNG, JPEG or WebP as a cover |
+| `add_picture` | Put a picture after a paragraph, from a description or as SVG, PNG, JPEG or WebP. In the text it is a line `![caption](picture:5)` |
+| `redo_picture` | Make a picture in the text again, from the same idea or a new one |
+| `remove_picture` | Take a picture out and delete it |
 | `list_people`, `invite_person`, `remove_access` | Admins only |
 
 ## Connections
@@ -155,11 +158,12 @@ Admins only, with a session token.
 - `DELETE /api/people/invites/{id}`
 - `GET` and `PUT /api/admin/settings`: the site's settings. Secrets never come back; `bookPasswordSaved` and `imageApiKeySaved` say
   whether one is stored. `writingInstructions` is what assistants are told about writing (in the MCP
-  server's instructions and in `get_book`); `bookCoverPrompt` and `chapterCoverPrompt` are the default cover instructions; any of them left empty goes back to the
+  server's instructions and in `get_book`); `bookCoverPrompt`, `chapterCoverPrompt` and
+  `picturePrompt` are the default instructions for covers and pictures in the text; any of them left empty goes back to the
   original
-- `GET /api/admin/cover-photos`: the reference photos, `{ "book": [{ "id", "image" }], "chapter": […] }`
-- `POST /api/admin/cover-photos/{book or chapter}`: adds one; the body is the PNG, JPEG or WebP itself, with its `content-type`
+- `GET /api/admin/cover-photos`: the reference photos, `{ "book": [{ "id", "image" }], "chapter": […], "picture": […] }`
+- `POST /api/admin/cover-photos/{book, chapter or picture}`: adds one; the body is the PNG, JPEG or WebP itself, with its `content-type`
   (up to 12 MB, 8 photos each)
 - `DELETE /api/admin/cover-photos/{id}`
-- `POST /api/admin/book/empty` with `{ "confirm": "EMPTY" }`: deletes all chapters, covers and book details for good. People, settings
+- `POST /api/admin/book/empty` with `{ "confirm": "EMPTY" }`: deletes all chapters, covers, pictures and book details for good. People, settings
   and reference photos stay

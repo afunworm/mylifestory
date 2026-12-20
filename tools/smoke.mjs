@@ -110,7 +110,7 @@ try {
   r = await call('POST', '/api/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' }, key);
   ok(r.status === 202, 'mcp: notifications get no answer');
   r = await rpc('tools/list');
-  ok(r.result?.tools.length === 14 && r.result.tools.every(t => t.inputSchema && !('admin' in t)), 'mcp: lists the tools');
+  ok(r.result?.tools.length === 17 && r.result.tools.every(t => t.inputSchema && !('admin' in t)), 'mcp: lists the tools');
 
   await tool('update_book', { title: 'The Smoke', author: 'A. Tester', description: 'A test.' });
   r = await tool('add_chapters', { chapters: [{ title: 'One', summary: 'secret plan' }, { title: 'Two' }, { title: 'Three' }] });
@@ -208,7 +208,41 @@ try {
   ok(r.json?.chapter.length === 0 && (await fetch(base + p1.image)).status === 404, 'cover photos: removed with their files');
   r = await call('PUT', '/api/admin/settings', { chapterCoverPrompt: '' }, admin);
   ok(r.json?.chapterCoverPrompt.includes('Read the chapter'), 'settings: emptying the instructions brings the original back');
+
+  /* ---------- pictures in the text ---------- */
+  const chapter = async id => (await tool('get_chapter', { chapter_id: id })).json;
+  const shown = async id => (await call('GET', `/api/book/chapters/${id}`, null, admin)).json.html;
+  const pictureOf = async (chapterId, id) => { for (let i = 0; i < 50; i++) { const p = (await chapter(chapterId)).pictures.find(x => x.id === id); if (p?.state !== 'generating') return p; await new Promise(s => setTimeout(s, 60)); } };
+  const [five] = (await tool('add_chapters', { chapters: [{ title: 'Five', content: 'First one.\n\nSecond one, longer.\n\nThird one.' }] })).json.added;
+  ok((await tool('add_picture', { chapter_id: five, prompt: 'x', after: 'one' })).bad && (await tool('add_picture', { chapter_id: five })).bad && (await tool('add_picture', { chapter_id: five, prompt: 'x', shape: 'round' })).bad && (await chapter(five)).pictures.length === 0, 'pictures: refused without leaving anything behind');
+  const wordsBefore = (await tool('get_book')).json.chapters.find(c => c.id === five).words;
+  r = await tool('add_picture', { chapter_id: five, prompt: 'a green boat', after: 'Second one', caption: 'The [old] boat <b>' });
+  const pic = r.json?.picture_id, line = `![The \\[old\\] boat <b>](picture:${pic})`;
+  ok(r.json?.state === 'generating' && (await pictureOf(five, pic)).state === 'ready' && (await chapter(five)).content === `First one.\n\nSecond one, longer.\n\n${line}\n\nThird one.`, 'pictures: goes after the paragraph with the passage');
+  ok(asked.response_format.aspect_ratio === '3:2' && asked.input.at(-1).text.includes('a green boat') && asked.input.at(-1).text.includes('between the paragraphs'), 'pictures: the shape, the idea and the default instructions are sent');
+  r = await shown(five);
+  const file = /<figure class="landscape"><img src="(\/api\/book\/images\/[0-9a-f]{32}\.png)" alt="The \[old\] boat &lt;b&gt;"><figcaption>The \[old\] boat &lt;b&gt;<\/figcaption><\/figure>/.exec(r)?.[1];
+  ok(file && (await fetch(base + file)).status === 200, 'pictures: readers see it with its caption');
+  ok((await tool('get_book')).json.chapters.find(c => c.id === five).words === wordsBefore, 'pictures: not counted as words');
+  await tool('redo_picture', { picture_id: pic });
+  await pictureOf(five, pic);
+  ok(asked.input.at(-1).text.includes('a green boat') && !(await shown(five)).includes(file) && (await fetch(base + file)).status === 404, 'pictures: made again from the same idea, the old file is gone');
+  await tool('redo_picture', { picture_id: pic, prompt: 'FAIL' });
+  r = await pictureOf(five, pic);
+  ok(r.state === 'failed' && r.error.includes('rather not') && (await shown(five)).includes('<img'), 'pictures: a failure keeps the old one');
+  await tool('edit_chapter', { chapter_id: five, old_text: line + '\n\n', new_text: '' });
+  ok((await chapter(five)).pictures[0].placed === false && !(await shown(five)).includes('<figure'), 'pictures: taken out of the text, it can still be put back');
+  await tool('write_chapter', { chapter_id: four, mode: 'append', content: `Moved here.\n![](picture:${pic})\nAnd on.` });
+  ok((await chapter(four)).pictures[0]?.placed && /<p>Moved here\.<\/p>\s*<figure.*<\/figure>\s*<p>And on/.test(await shown(four)) && (await chapter(five)).pictures.length === 0, 'pictures: can move to another chapter');
+  r = (await tool('add_picture', { chapter_id: four, shape: 'square', svg: '<svg viewBox="0 0 2 2"><rect width="2" height="2"/></svg>' })).json;
+  ok(r?.state === 'ready' && (await chapter(four)).content.endsWith(`![](picture:${r.picture_id})`) && (await tool('redo_picture', { picture_id: r.picture_id })).bad, 'pictures: a drawn one, at the end');
+  const drawn = /square"><img src="([^"]+)"/.exec(await shown(four))?.[1];
+  await tool('remove_picture', { picture_id: r.picture_id });
+  ok(!(await chapter(four)).content.includes(`picture:${r.picture_id}`) && (await fetch(base + drawn)).status === 404 && (await chapter(four)).pictures.length === 1, 'pictures: removed with its line and file');
+  const kept = /<img src="([^"]+)"/.exec(await shown(four))?.[1];
+  await tool('delete_chapter', { chapter_id: five });
   await tool('delete_chapter', { chapter_id: four });
+  ok(kept && (await fetch(base + kept)).status === 404, 'pictures: go with their chapter');
   images.close();
 
   /* ---------- reading ---------- */

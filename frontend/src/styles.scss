@@ -41,6 +41,12 @@ cb-flow {
     hr { border: 0; height: auto; background: none; margin: 1em 0; text-align: center; break-after: avoid; }
     hr::before { content: '* * *'; letter-spacing: .5em; color: var(--paper-muted); }
     blockquote { margin: 1em 1.5em; padding: 0; border: 0; font-style: italic; }
+    // The size follows from the shape alone, never from the file: the page count can't change when the picture arrives.
+    figure { margin: 1em 0; break-inside: avoid; text-align: center; text-indent: 0; }
+    figure > img, figure > .making { display: block; margin: 0 auto; aspect-ratio: var(--ratio); width: min(100%, var(--page-h) * .7 * var(--ratio)); object-fit: contain; pointer-events: none; }
+    figure.landscape { --ratio: 1.5; } figure.portrait { --ratio: .66667; } figure.square { --ratio: 1; }
+    .making { display: grid !important; place-content: center; padding: 1em; border: 1px dashed var(--paper-edge); font-size: .85em; font-style: italic; color: var(--paper-muted); }
+    figcaption { margin-top: .5em; font-size: .85em; line-height: 1.45; font-style: italic; color: var(--paper-muted); text-wrap: balance; }
     ul, ol { margin: .8em 0; padding-left: 1.6em; }
     li p { text-indent: 0; }
     a { color: inherit; text-decoration: underline; }

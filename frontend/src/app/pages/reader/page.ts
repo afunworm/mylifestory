@@ -6,7 +6,7 @@ import { Layout, Page, tocSlice } from './pages';
 @Component({
   selector: 'cb-flow',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[style.width.px]': 'l().textW', '[style.height.px]': 'l().textH', '[style.column-width.px]': 'l().textW', '[style.column-gap.px]': 'gap' },
+  host: { '[style.width.px]': 'l().textW', '[style.height.px]': 'l().textH', '[style.--page-h.px]': 'l().textH', '[style.column-width.px]': 'l().textW', '[style.column-gap.px]': 'gap' },
   template: `
     <header><span>Chapter {{ chapter().number }}</span><h1>{{ chapter().title }}</h1></header>
     <div class="body" [innerHTML]="html()"></div>

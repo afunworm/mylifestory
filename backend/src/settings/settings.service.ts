@@ -23,11 +23,12 @@ export interface Settings {
   bookPassword: string;
   /** make a cover as soon as a chapter is done */
   autoCovers: boolean;
-  /** what the image service is always told, for the cover of the book and for those of its chapters */
   /** what the assistant is told about writing, on connecting and with get_book */
   writingInstructions: string;
+  /** what the image service is always told, for the cover of the book, those of its chapters, and pictures in the text */
   bookCoverPrompt: string;
   chapterCoverPrompt: string;
+  picturePrompt: string;
   /** gemini: Google's Interactions API. openai: OpenAI's images API, which other services speak too */
   imageProvider: ImageProvider;
   /** address, model and size: empty means the provider's default (IMAGE_DEFAULTS) */
@@ -47,6 +48,7 @@ const DEFAULTS: Settings = {
 - If what you write changes something in another chapter, say so and offer to fix it there.`,
   bookCoverPrompt: `Make the front cover art of a book. From what you are told about it, choose the one image that captures the whole book and makes people want to open it. ${COVER_RULES}`,
   chapterCoverPrompt: `Make the full-page picture that opens a chapter of a book. Read the chapter, decide which moment, place or object fits it best, and show that one thing. Don't give away how it ends. ${COVER_RULES}`,
+  picturePrompt: 'Make a picture that goes between the paragraphs of a book. Painterly, atmospheric book illustration with a limited palette, one clear subject. No text, letters, borders or watermarks in the picture.',
   autoCovers: true, imageProvider: 'gemini', imageApiUrl: '', imageApiKey: '', imageModel: '', imageSize: '',
 };
 
@@ -120,7 +122,7 @@ export class SettingsService {
       next.bookAccess = patch.bookAccess as Settings['bookAccess'];
     }
     if ('autoCovers' in patch) next.autoCovers = bool(patch.autoCovers);
-    for (const k of ['writingInstructions', 'bookCoverPrompt', 'chapterCoverPrompt'] as const) if (k in patch) next[k] = clampStr(patch[k], 6000) || DEFAULTS[k];
+    for (const k of ['writingInstructions', 'bookCoverPrompt', 'chapterCoverPrompt', 'picturePrompt'] as const) if (k in patch) next[k] = clampStr(patch[k], 6000) || DEFAULTS[k];
     if ('imageProvider' in patch) {
       if (!Object.hasOwn(IMAGE_DEFAULTS, String(patch.imageProvider))) throw new BadRequestException('Image service: gemini or openai');
       next.imageProvider = patch.imageProvider as ImageProvider;

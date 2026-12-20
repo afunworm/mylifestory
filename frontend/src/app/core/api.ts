@@ -7,9 +7,9 @@ export interface Status { version: string; site: string; setup: boolean; bookAcc
 export interface Session { token: string; user: User }
 export interface SiteSettings { siteName: string; siteUrl: string; timezone: string; darkMode: boolean;
   bookAccess: Access; bookPassword: string; bookPasswordSaved: boolean;
-  writingInstructions: string; autoCovers: boolean; bookCoverPrompt: string; chapterCoverPrompt: string; imageProvider: 'gemini' | 'openai'; imageApiUrl: string; imageApiKey: string; imageApiKeySaved: boolean; imageModel: string; imageSize: string;
+  writingInstructions: string; autoCovers: boolean; bookCoverPrompt: string; chapterCoverPrompt: string; picturePrompt: string; imageProvider: 'gemini' | 'openai'; imageApiUrl: string; imageApiKey: string; imageApiKeySaved: boolean; imageModel: string; imageSize: string;
 }
-export type CoverKind = 'book' | 'chapter';
+export type CoverKind = 'book' | 'chapter' | 'picture';
 export type CoverPhotos = Record<CoverKind, { id: number; image: string }[]>;
 export interface Person extends User { disabled: boolean }
 export interface Invite { id: number; role: Role; note: string; expiresAt: string; createdAt: string }

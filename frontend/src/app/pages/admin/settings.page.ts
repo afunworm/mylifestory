@@ -37,7 +37,7 @@ import { Auth } from '../../core/auth';
             <div class="hint">Sent when an assistant connects, and each time it opens the book, so changes count from then on. Readers never see them. Empty it and save to get the original back.</div></div>
         </div>
         <div class="card">
-          <h2>Cover pictures</h2><div class="sub">An image service that makes covers for chapters and the book. Optional: the assistant can also draw covers itself.</div>
+          <h2>Pictures</h2><div class="sub">An image service that makes covers, and pictures in the text. Optional: the assistant can also draw them itself.</div>
           <label class="switch"><input type="checkbox" [(ngModel)]="s.autoCovers" /><span></span> Make a cover when a chapter is done</label>
           <div class="field"><label for="ip">Image service</label><select id="ip" [ngModel]="s.imageProvider" (ngModelChange)="provider($event)"><option value="gemini">Google Gemini (Nano Banana)</option><option value="openai">OpenAI, or a service with the same API</option></select></div>
           <div class="field"><label for="ik">API key</label><input id="ik" type="password" autocomplete="off" [(ngModel)]="s.imageApiKey" [placeholder]="s.imageApiKeySaved ? 'Saved. Type to change it' : 'No key yet'" /><div class="hint">Kept encrypted. Each picture is billed to this key. The text of the chapter, the instructions and the reference photos below are sent to the service.</div></div>
@@ -60,7 +60,7 @@ import { Auth } from '../../core/auth';
           </div>
         }
         <div class="card">
-          <h2>Empty the book</h2><div class="sub">Start over: deletes every chapter, all covers, the title and the other details, for good. People, settings, cover instructions and reference photos stay.</div>
+          <h2>Empty the book</h2><div class="sub">Start over: deletes every chapter, all covers and pictures, the title and the other details, for good. People, settings, cover instructions and reference photos stay.</div>
           <button class="danger" [disabled]="emptying()" (click)="empty()">@if (emptying()) {<span class="spinner"></span>} Empty the book…</button>
         </div>
       } @else { <div class="row"><span class="spinner"></span> Loading…</div> }
@@ -85,12 +85,13 @@ export class SettingsPage {
   /** Which photos are on their way. */
   readonly uploading = signal<CoverKind | ''>('');
   readonly defaults = {
-    gemini: { url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.1-flash-image', modelHint: 'Empty: gemini-3.1-flash-image, which is Nano Banana 2.', size: '1K', sizeHint: '512, 1K, 2K or 4K; always portrait, 2:3. Bigger costs more. Empty: 1K.' },
+    gemini: { url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.1-flash-image', modelHint: 'Empty: gemini-3.1-flash-image, which is Nano Banana 2.', size: '1K', sizeHint: '512, 1K, 2K or 4K. Covers are always portrait, 2:3. Bigger costs more. Empty: 1K.' },
     openai: { url: 'https://api.openai.com/v1', model: 'gpt-image-2.6-sunburst', modelHint: 'Empty: gpt-image-2.6-sunburst.', size: '1024x1536', sizeHint: 'Portrait works best. Empty: 1024x1536.' },
   };
   readonly kinds = [
     { kind: 'book', field: 'bookCoverPrompt', title: 'The cover of the book', sub: 'What the image service is always told when it makes the book cover.', hint: 'The title and author are printed over the picture, so it needs no text. The book\'s details are added by themselves.' },
     { kind: 'chapter', field: 'chapterCoverPrompt', title: 'Chapter covers', sub: 'What it is always told when it makes the picture that opens a chapter.', hint: 'The assistant that wrote the chapter says what to show; when it doesn\'t, the image service reads the chapter and chooses.' },
+    { kind: 'picture', field: 'picturePrompt', title: 'Pictures in the text', sub: 'What it is always told when it makes a picture between paragraphs.', hint: 'The assistant adds these when you ask for one, and says what to show, where, and in which shape.' },
   ] as const;
 
   constructor() {
@@ -110,7 +111,7 @@ export class SettingsPage {
   async removePhoto(id: number) { try { this.photos.set(await this.api.removeCoverPhoto(id)); } catch (e) { this.toasts.bad(e); } }
 
   async empty() {
-    const typed = await this.dialogs.prompt('Empty the book?', 'Type EMPTY to go on', '', { ok: 'Delete everything in it', text: "All chapters and covers are deleted. This can't be undone, and there is no copy." });
+    const typed = await this.dialogs.prompt('Empty the book?', 'Type EMPTY to go on', '', { ok: 'Delete everything in it', text: "All chapters, covers and pictures are deleted. This can't be undone, and there is no copy." });
     if (typed === null) return;
     if (typed.trim().toUpperCase() !== 'EMPTY') { this.toasts.info('Nothing was deleted'); return; }
     this.emptying.set(true);

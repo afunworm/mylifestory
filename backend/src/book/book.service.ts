@@ -12,15 +12,41 @@ export const BOOK = 0;
 const MAX_CHAPTER = 1_000_000;
 
 export interface Cover { image: string; state: CoverState; error: string; prompt: string }
+export type Shape = 'landscape' | 'portrait' | 'square';
+export const SHAPES: Shape[] = ['landscape', 'portrait', 'square'];
+/** A picture in the text of a chapter. */
+export interface Picture extends Cover { id: number; chapter_id: number; shape: Shape }
 export interface BookRow { title: string; subtitle: string; author: string; description: string; cover_style: string; rev: number }
 export interface ChapterRow { id: number; position: number; title: string; summary: string; content: string; status: Status; rev: number; updated_at: string }
 export interface NewChapter { title?: unknown; summary?: unknown; content?: unknown; status?: unknown }
 
 const NO_COVER: Cover = { image: '', state: 'none', error: '', prompt: '' };
-const words = (s: string) => (s.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
+/** A picture's line in the text. Only on a line of its own does it become a picture. */
+const PICTURE_LINE = /^[ \t]*(!\[(?:\\.|[^\]\\\n])*\]\(picture:(\d+)\))[ \t]*$/gm;
+const pictureIds = (s: string) => [...s.matchAll(PICTURE_LINE)].map(m => Number(m[2]));
+export const withoutPictures = (s: string) => s.replace(PICTURE_LINE, '');
+const words = (s: string) => (withoutPictures(s).match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
 
-/** Markdown for the pages. HTML in the text is shown as text, and pictures are left out: readers' browsers load nothing from other sites. */
-const md = new MarkdownIt({ html: false, linkify: false, typographer: true, breaks: false }).disable('image');
+/**
+ * Markdown for the pages. HTML in the text is shown as text, and of pictures from elsewhere only their description is: readers'
+ * browsers load nothing from other sites. The book's own pictures keep their place on the page while they are being made.
+ */
+const md = new MarkdownIt({ html: false, linkify: false, typographer: true, breaks: false });
+const { escapeHtml } = md.utils;
+md.renderer.rules.image = (t, i, o, env, self) => escapeHtml(self.renderInlineAsText(t[i].children ?? [], o, env));
+md.core.ruler.push('pictures', state => {
+  const { tokens } = state;
+  for (let i = tokens.length - 2; i > 0; i--) {
+    const only = tokens[i].type === 'inline' && tokens[i - 1].type === 'paragraph_open' && tokens[i].children?.length === 1 ? tokens[i].children![0] : null;
+    const id = only?.type === 'image' ? /^picture:(\d+)$/.exec(String(only.attrGet('src')))?.[1] : undefined;
+    if (!only || !id) continue;
+    const p = (state.env.pictures as Picture[]).find(x => x.id === Number(id)), figure = new state.Token('html_block', '', 0);
+    const caption = escapeHtml(md.renderer.renderInlineAsText(only.children ?? [], md.options, state.env));
+    const inside = p?.image ? `<img src="/api/book/images/${p.image}" alt="${caption || 'Picture'}">` : p?.state === 'generating' ? '<div class="making">This picture is being made</div>' : '';
+    if (inside) figure.content = `<figure class="${p!.shape}">${inside}${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>\n`;
+    tokens.splice(i - 1, 3, figure);
+  }
+});
 
 /** The book: its details, its chapters in order, and an event for every change. */
 @Injectable()
@@ -52,7 +78,19 @@ export class BookService {
     };
   }
 
-  html(id: number) { const c = this.chapter(id); return { id: c.id, rev: c.rev, html: md.render(c.content) }; }
+  html(id: number) { const c = this.chapter(id); return { id: c.id, rev: c.rev, html: md.render(c.content.replace(PICTURE_LINE, '\n$1\n'), { pictures: this.pictures(id) }) }; }
+
+  pictures(chapterId: number): Picture[] { return this.dbs.all<Picture>('SELECT * FROM pictures WHERE chapter_id = ? ORDER BY id', chapterId); }
+  picture(id: unknown): Picture {
+    const p = this.dbs.get<Picture>('SELECT * FROM pictures WHERE id = ?', Number(id) || 0);
+    if (!p) throw new NotFoundException(`There is no picture with id ${id}; get_chapter lists the pictures of a chapter`);
+    return p;
+  }
+  /** For the writer: `placed` is false when the picture's line is no longer in the text. */
+  pictureList(c: ChapterRow) {
+    const placed = pictureIds(c.content);
+    return this.pictures(c.id).map(({ chapter_id, image, ...p }) => ({ ...p, placed: placed.includes(p.id) }));
+  }
 
   search(query: unknown) {
     const q = clampStr(query, 200).toLowerCase();
@@ -132,6 +170,36 @@ export class BookService {
     this.save(c, next, next.trim() ? c.status : 'planned');
   }
 
+  /** Puts a new picture after the paragraph that has the passage `after` in it (exactly once), or at the end of the chapter. */
+  addPicture(id: unknown, o: { after?: unknown; caption?: unknown; shape?: unknown }): Picture {
+    const c = this.chapter(id), after = String(o.after ?? '').replace(/\r\n?/g, '\n').trim(), shape = (o.shape ?? 'landscape') as Shape;
+    if (!SHAPES.includes(shape)) throw new BadRequestException(`shape: ${SHAPES.join(', ')}`);
+    if (!withoutPictures(c.content).trim()) throw new BadRequestException('This chapter has no text yet; write it first');
+    const n = after ? c.content.split(after).length - 1 : 1;
+    if (n !== 1) throw new BadRequestException(n ? `after appears ${n} times; include more of the text around it` : 'after is not in this chapter; read it with get_chapter and copy the passage exactly');
+    const from = after ? c.content.indexOf(after) + after.length : c.content.length, gap = c.content.slice(from).search(/\n[ \t]*\n/), at = gap < 0 ? c.content.length : from + gap;
+    const caption = clampStr(o.caption, 300).replace(/\s+/g, ' ').replace(/[[\]\\]/g, '\\$&');
+    return this.dbs.tx(() => {
+      const made = Number(this.dbs.run('INSERT INTO pictures (chapter_id, shape) VALUES (?, ?)', c.id, shape).lastInsertRowid);
+      this.save(c, `${c.content.slice(0, at).trimEnd()}\n\n![${caption}](picture:${made})\n\n${c.content.slice(at).trimStart()}`.trimEnd(), c.status);
+      return this.picture(made);
+    });
+  }
+
+  setPicture(id: number, patch: Partial<Cover>) {
+    const p = { ...this.picture(id), ...patch };
+    this.dbs.run('UPDATE pictures SET image = ?, state = ?, error = ?, prompt = ? WHERE id = ?', p.image, p.state, p.error, p.prompt, id);
+    this.changed(p.chapter_id);
+  }
+
+  /** Takes a picture out of the text and forgets it. */
+  removePicture(id: number) {
+    const p = this.picture(id), c = this.chapter(p.chapter_id);
+    const content = c.content.replace(PICTURE_LINE, (line, _, n) => (Number(n) === id ? '' : line)).replace(/\n{3,}/g, '\n\n').trimEnd();
+    this.dbs.run('DELETE FROM pictures WHERE id = ?', id);
+    this.save(c, content, c.status);
+  }
+
   /** Returns the cover's file name, for the caller to delete. */
   remove(id: unknown): string {
     const c = this.chapter(id), image = this.cover(c.id).image;
@@ -166,6 +234,8 @@ export class BookService {
   private save(c: ChapterRow, content: string, status: Status) {
     if (content.length > MAX_CHAPTER) throw new BadRequestException(`A chapter can have up to ${MAX_CHAPTER.toLocaleString('en')} characters; split it`);
     this.dbs.run('UPDATE chapters SET content = ?, status = ? WHERE id = ?', content, status, c.id);
+    // A picture belongs to the chapter its line was last put in, so a passage can move to another chapter with its pictures.
+    for (const p of pictureIds(content)) this.dbs.run('UPDATE pictures SET chapter_id = ? WHERE id = ?', c.id, p);
     this.changed(c.id);
     if (status === 'done' && c.status !== 'done') this.events.emit('done', c.id);
   }
