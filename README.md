@@ -39,7 +39,7 @@ the book open see the text appear without reloading.
 
 ## Reading it, and who may
 
-`/` is the book: peel a page over by its corner, or turn with a click, a swipe or the arrow keys. `F` makes it full screen. **Follow** turns to the newest page while a chapter is being
+`/` is the book: peel a page over by its corner, or turn with a click, a swipe or the arrow keys. It offers full screen when it opens; `F` switches it at any time. **Follow** turns to the newest page while a chapter is being
 written. **Settings** decides who can read: people with an account (the default), anyone with the book's password, or everyone.
 
 **Settings → Writing instructions** is what the assistant is told before it writes: what to read first, the tone, what to avoid.

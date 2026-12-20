@@ -1,14 +1,14 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Icon, Theme, Toasts } from '../../../wormkit/angular';
+import { Dialogs, Icon, Theme, Toasts } from '../../../wormkit/angular';
 import { Auth } from '../../core/auth';
 import { BookStore } from '../../core/book-store';
 import { BookPage, Flow, GAP } from './page';
 import { Page, layout, locate, paginate, started } from './pages';
 import { Turning } from './turning';
 
-const PLACE = 'cb-place', ZOOM = 'cb-zoom';
+const PLACE = 'cb-place', ZOOM = 'cb-zoom', NOT_FULL = 'cb-not-full';
 const load = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 
@@ -137,6 +137,7 @@ export class ReaderPage {
   readonly auth = inject(Auth);
   readonly theme = inject(Theme);
   private toasts = inject(Toasts);
+  private dialogs = inject(Dialogs);
   private router = inject(Router);
 
   private readonly stage = viewChild<ElementRef<HTMLElement>>('stage');
@@ -195,7 +196,9 @@ export class ReaderPage {
 
     const seen = new ResizeObserver(([e]) => this.size.set({ w: Math.floor(e.contentRect.width), h: Math.floor(e.contentRect.height) }));
     effect(() => { const el = this.stage()?.nativeElement; seen.disconnect(); if (el) seen.observe(el); });
-    inject(DestroyRef).onDestroy(() => { seen.disconnect(); clearTimeout(this.dozing); this.turning.stop(); if (document.fullscreenElement) void document.exitFullscreen(); });
+    inject(DestroyRef).onDestroy(() => { seen.disconnect(); clearTimeout(this.dozing); this.turning.stop(); if (this.offering) this.dialogs.current()?.resolve(false); if (document.fullscreenElement) void document.exitFullscreen(); });
+    // Once the book can be read: after its password, if it has one.
+    const offer = effect(() => { if (this.store.state() === 'ready') { offer.destroy(); untracked(() => void this.offerFull()); } });
     // A leaf can't stay in the air when the book changes size.
     effect(() => { this.size(); this.zoom(); untracked(() => this.turning.stop()); });
 
@@ -326,6 +329,18 @@ export class ReaderPage {
 
   /* ---------- full screen ---------- */
 
+  private offering = false;
+  /** Browsers only go full screen after a click or a key, so a page that has just loaded can only ask. After a no, not again in this tab. */
+  private async offerFull() {
+    try { if (sessionStorage.getItem(NOT_FULL)) return; } catch { /* private mode */ }
+    if (document.fullscreenElement || matchMedia('(display-mode: fullscreen)').matches) return;
+    this.offering = true;
+    const how = matchMedia('(pointer: coarse)').matches ? 'To leave, tap the page and use the button at the top right.' : 'Press F or Esc to leave it again.';
+    const yes = await this.dialogs.confirm('Read in full screen?', `The book gets the whole screen. ${how}`, { ok: 'Full screen', cancel: 'Not now' });
+    this.offering = false;
+    if (yes) { if (!this.full()) void this.toggleFull(); } else try { sessionStorage.setItem(NOT_FULL, '1'); } catch { /* private mode */ }
+  }
+
   async toggleFull() {
     const on = !this.full();
     // Phones that only allow it for videos still get the book without the bars.
@@ -340,7 +355,7 @@ export class ReaderPage {
   }
 
   @HostListener('document:keydown', ['$event']) key(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (this.dialogs.current() || (e.target as HTMLElement).closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowRight' || e.key === 'PageDown') this.turn(1);
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') this.turn(-1);
     else if (e.key === 'Home') this.go(0);
