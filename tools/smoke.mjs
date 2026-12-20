@@ -110,7 +110,7 @@ try {
   r = await call('POST', '/api/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' }, key);
   ok(r.status === 202, 'mcp: notifications get no answer');
   r = await rpc('tools/list');
-  ok(r.result?.tools.length === 20 && r.result.tools.every(t => t.inputSchema && !('admin' in t)), 'mcp: lists the tools');
+  ok(r.result?.tools.length === 24 && r.result.tools.every(t => t.inputSchema && !('admin' in t)), 'mcp: lists the tools');
 
   await tool('update_book', { title: 'The Smoke', author: 'A. Tester', description: 'A test.' });
   r = await tool('add_chapters', { chapters: [{ title: 'One', summary: 'secret plan' }, { title: 'Two' }, { title: 'Three' }] });
@@ -269,6 +269,31 @@ try {
   const last = (await revisions())[0].revision_id;
   await tool('delete_chapter', { chapter_id: six });
   ok((await tool('get_revision', { revision_id: last })).bad && (await tool('restore_revision', { revision_id: last })).bad, 'revisions: go with their chapter');
+
+  /* ---------- notes to write from ---------- */
+  ok((await call('GET', '/api/notes', null, bob)).status === 403 && (await call('POST', '/api/notes', { text: 'x' })).status === 401, 'notes: not for readers');
+  ok((await call('POST', '/api/notes', { text: ' ' }, admin)).status === 400 && (await call('POST', '/api/notes', { text: 'x', photos: [{ data: png }, { data: 'aGVsbG8=' }] }, admin)).status === 400
+    && (await call('POST', '/api/notes', { photos: [{ data: Buffer.concat([Buffer.from(png, 'base64'), Buffer.alloc(800_000)]).toString('base64') }] }, admin)).status === 400 && (await call('GET', '/api/notes', null, admin)).json.length === 0, 'notes: refuses empty ones and what is no photo');
+  r = await call('POST', '/api/notes', { text: 'We left before sunrise.', photos: [{ data: `data:image/png;base64,${png}`, caption: 'Anna at the harbour' }] }, admin);
+  const note = r.json?.[0];
+  ok(r.status === 201 && note.author === 'admin' && note.photos.length === 1 && (await fetch(base + note.photos[0].image)).status === 200, 'notes: saved with the photo');
+  ok((await tool('get_book')).json.openNotes === 1 && (await tool('list_notes')).json?.[0].note_id === note.id, 'notes: the assistant sees one is waiting');
+  r = (await tool('get_note', { note_id: note.id })).json;
+  ok(r?.text === 'We left before sunrise.' && r.photos[0].caption === 'Anna at the harbour', 'notes: get_note');
+  const photo_id = r.photos[0].photo_id;
+  r = (await rpc('tools/call', { name: 'get_photo', arguments: { photo_id } })).result.content;
+  ok(r[1]?.type === 'image' && r[1].data === png && r[1].mimeType === 'image/png', 'notes: get_photo shows the photo');
+  const [seven] = (await tool('add_chapters', { chapters: [{ title: 'Seven', content: 'They left early.' }] })).json.added;
+  ok((await tool('add_picture', { chapter_id: seven, photo_id: 999 })).bad && (await tool('add_picture', { chapter_id: seven, photo_id, image_base64: png })).bad, 'notes: one photo that exists');
+  r = (await tool('add_picture', { chapter_id: seven, photo_id, caption: 'The harbour' })).json;
+  ok(r?.state === 'ready', 'notes: the photo goes in the chapter');
+  ok((await tool('mark_note_used', { note_id: note.id })).json?.openNotes === 0 && (await tool('list_notes')).json.length === 0 && (await tool('list_notes', { include_used: true })).json.length === 1, 'notes: no longer waiting');
+  r = await call('PATCH', `/api/notes/${note.id}`, { text: 'Later.', used: false }, admin);
+  ok(r.json?.[0].text === 'Later.' && r.json[0].usedAt === null, 'notes: changed');
+  const inBook = /<img src="([^"]+)"/.exec(await shown(seven))?.[1];
+  r = await call('DELETE', `/api/notes/${note.id}`, null, admin);
+  ok(r.json?.length === 0 && (await fetch(base + note.photos[0].image)).status === 404 && (await fetch(base + inBook)).status === 200, 'notes: deleted with its photos, those in the book stay');
+  await tool('delete_chapter', { chapter_id: seven });
   images.close();
 
   /* ---------- reading ---------- */

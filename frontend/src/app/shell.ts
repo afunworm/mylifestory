@@ -63,7 +63,7 @@ export class Shell {
   /** The app's pages in the sidebar. */
   readonly nav = computed(() => [
     { path: '/', label: 'Read the book', icon: 'book' },
-    ...(this.auth.canWrite() ? [{ path: '/connect', label: 'Connect', icon: 'plug' }] : []),
+    ...(this.auth.canWrite() ? [{ path: '/notes', label: 'Notes', icon: 'note' }, { path: '/connect', label: 'Connect', icon: 'plug' }] : []),
   ]);
   readonly initial = computed(() => (this.auth.status()?.site ?? '?').slice(0, 1).toUpperCase());
   readonly themeIcon = computed(() => ({ system: 'monitor', dark: 'moon', light: 'sun' })[this.theme.pref()]);

@@ -35,6 +35,8 @@ export function openapi(base: string, site: string, version: string) {
       '/book/chapters/{id}': { get: op("A chapter's text as HTML", readers, { parameters: id }) },
       '/book/events': { get: op('Server-sent events: the revision after every change', readers) },
       '/book/images/{name}': { get: op('A cover or a picture in the text', [], { parameters: [{ name: 'name', in: 'path', required: true, schema: text }] }) },
+      '/notes': { get: op('Notes for the assistant (editors and admins)', signedIn), post: op('Add a note with photos', signedIn, { requestBody: body({ text, photos: { type: 'array', maxItems: 12, items: { type: 'object', required: ['data'], properties: { data: { type: 'string', description: 'PNG, JPEG or WebP as base64, up to 750 KB' }, caption: text } } } }) }, 201) },
+      '/notes/{id}': { patch: op('Change the text, or whether it is in the book', signedIn, { parameters: id, requestBody: body({ text, used: { type: 'boolean' } }) }), delete: op('Delete a note with its photos', signedIn, { parameters: id }) },
       '/connections': { get: op('Your keys and connected apps', signedIn), post: op('Make a key for the MCP server', signedIn, { requestBody: body({ name: text }) }, 201) },
       '/connections/{id}': { delete: op('Disconnect', signedIn, { parameters: id }) },
       '/people': { get: op('People and open invites (admins)', signedIn) },

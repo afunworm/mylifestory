@@ -60,7 +60,7 @@ import { Auth } from '../../core/auth';
           </div>
         }
         <div class="card">
-          <h2>Empty the book</h2><div class="sub">Start over: deletes every chapter, all covers and pictures, the title and the other details, for good. People, settings, cover instructions and reference photos stay.</div>
+          <h2>Empty the book</h2><div class="sub">Start over: deletes every chapter, all covers and pictures, the title and the other details, for good. People, notes, settings, cover instructions and reference photos stay.</div>
           <button class="danger" [disabled]="emptying()" (click)="empty()">@if (emptying()) {<span class="spinner"></span>} Empty the book…</button>
         </div>
       } @else { <div class="row"><span class="spinner"></span> Loading…</div> }

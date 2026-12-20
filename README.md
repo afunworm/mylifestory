@@ -35,8 +35,15 @@ the book open see the text appear without reloading.
 | `add_chapters`, `get_chapter`, `write_chapter`, `edit_chapter`, `update_chapter`, `delete_chapter` | Chapters (planned, writing, done) |
 | `list_revisions`, `get_revision`, `restore_revision` | Earlier versions of a chapter's text: every change that replaces text keeps the one before it (the last 100 per chapter) |
 | `generate_cover`, `set_cover` | Covers for chapters and the book: from an image service, or a picture the assistant drew |
-| `add_picture`, `redo_picture`, `remove_picture` | Pictures between the paragraphs, made by the image service or drawn by the assistant |
+| `add_picture`, `redo_picture`, `remove_picture` | Pictures between the paragraphs: made by the image service, drawn by the assistant, or a photo from a note |
+| `list_notes`, `get_note`, `get_photo`, `mark_note_used` | What people left under Notes to write from |
 | `list_people`, `invite_person`, `remove_access` | Admins only |
+
+### From your own words and photos
+
+Under **Notes**, editors and admins tell what happened in their own words and add photos (up to 12 a note), each with a line about it. Then ask
+the assistant to write from it: it reads the note, looks at the photos, writes the chapter and puts the photos between the paragraphs.
+Photos are made smaller in the browser, which also drops the place they were taken. Readers never see notes.
 
 ## Reading it, and who may
 

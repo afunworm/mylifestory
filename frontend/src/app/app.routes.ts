@@ -11,6 +11,7 @@ export const routes: Routes = [
     canActivate: [signedIn],
     loadComponent: () => import('./shell').then(m => m.Shell),
     children: [
+      { path: 'notes', canActivate: [writerGuard], loadComponent: () => import('./pages/notes.page').then(m => m.NotesPage) },
       { path: 'connect', canActivate: [writerGuard], loadComponent: () => import('./pages/connect.page').then(m => m.ConnectPage) },
       { path: 'people', canActivate: [adminGuard], loadComponent: () => import('./pages/admin/people.page').then(m => m.PeoplePage) },
       { path: 'account', loadComponent: () => import('./pages/account.page').then(m => m.AccountPage) },

@@ -19,6 +19,8 @@ export interface Cover { image: string; state: 'none' | 'generating' | 'ready' |
 export interface Chapter { id: number; number: number; title: string; status: 'planned' | 'writing' | 'done'; words: number; rev: number; cover: Cover }
 export interface Book { rev: number; title: string; subtitle: string; author: string; description: string; cover: Cover; chapters: Chapter[] }
 export interface ChapterText { id: number; rev: number; html: string }
+/** Text and photos for the assistant to write from. */
+export interface Note { id: number; author: string; text: string; photos: { id: number; image: string; caption: string }[]; usedAt: string | null; createdAt: string }
 /** What an app sends when it asks to connect (the query of /authorize). */
 export type AuthorizeRequest = Record<string, string>;
 
@@ -77,6 +79,11 @@ export class Api {
   removePerson = (id: number) => this.del<People>(`/people/${id}`);
   invite = (role: Role, note: string) => this.post<{ link: string }>('/people/invites', { role, note });
   removeInvite = (id: number) => this.del<People>(`/people/invites/${id}`);
+
+  notes = () => this.get<Note[]>('/notes');
+  addNote = (text: string, photos: { data: string; caption: string }[]) => this.post<Note[]>('/notes', { text, photos });
+  updateNote = (id: number, p: { text?: string; used?: boolean }) => this.patch<Note[]>(`/notes/${id}`, p);
+  removeNote = (id: number) => this.del<Note[]>(`/notes/${id}`);
 
   connections = () => this.get<Connection[]>('/connections');
   createKey = (name: string) => this.post<{ key: string }>('/connections', { name });

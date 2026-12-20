@@ -24,9 +24,10 @@ async function bootstrap() {
   const tp = (process.env.TRUST_PROXY ?? '').trim() || 'loopback, linklocal, uniquelocal';
   app.set('trust proxy', tp === 'true' ? true : tp === 'false' ? false : /^\d+$/.test(tp) ? Number(tp) : tp);
   app.disable('x-powered-by');
-  // Only these take big bodies: the MCP server (whole chapters, cover pictures) and photos for covers.
+  // Only these take big bodies: the MCP server (whole chapters, cover pictures), photos for covers, and notes with their photos.
   app.use('/api/admin/cover-photos', express.raw({ type: 'image/*', limit: '12mb' }));
   app.use('/api/mcp', express.json({ limit: '12mb' }));
+  app.use('/api/notes', express.json({ limit: '14mb' }));
   app.useBodyParser('json', { limit: '1mb' });
   app.useBodyParser('urlencoded', { extended: false, limit: '100kb' });
   app.setGlobalPrefix('api');

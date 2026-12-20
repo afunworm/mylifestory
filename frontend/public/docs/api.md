@@ -134,10 +134,29 @@ Keys and app tokens only open the MCP server, act as the person who made them, a
 | `search_book` | Find a word or phrase |
 | `generate_cover` | Have the image service make a cover, or make it again |
 | `set_cover` | Use an SVG, PNG, JPEG or WebP as a cover |
-| `add_picture` | Put a picture after a paragraph, from a description or as SVG, PNG, JPEG or WebP. In the text it is a line `![caption](picture:5)` |
+| `add_picture` | Put a picture after a paragraph, from a description, as SVG, PNG, JPEG or WebP, or a photo from a note (`photo_id`). In the text it is a line `![caption](picture:5)` |
 | `redo_picture` | Make a picture in the text again, from the same idea or a new one |
 | `remove_picture` | Take a picture out and delete it |
+| `list_notes` | Notes waiting to be written from |
+| `get_note` | A note's text, and its photos with their captions |
+| `get_photo` | Look at a photo from a note |
+| `mark_note_used` | Say that a note is in the book now |
 | `list_people`, `invite_person`, `remove_access` | Admins only |
+
+## Notes
+
+For editors and admins: text and photos for the assistant to write from. Readers never see them. Every call answers with all notes,
+newest first:
+
+```json
+[{ "id": 3, "author": "Anna", "text": "We left before sunrise…", "photos": [{ "id": 7, "image": "/api/book/images/9c….jpg", "caption": "The harbour" }], "usedAt": null, "createdAt": "2026-01-01T00:00:00.000Z" }]
+```
+
+- `GET /api/notes`
+- `POST /api/notes` with `{ "text", "photos": [{ "data", "caption" }] }`: `data` is a PNG, JPEG or WebP as base64, up to 750 KB each, 12 photos a note.
+  Text or at least one photo is needed
+- `PATCH /api/notes/{id}` with `{ "text", "used": true }`: `used` says it is in the book
+- `DELETE /api/notes/{id}`: deletes it with its photos; those already in the book stay
 
 ## Connections
 
@@ -168,5 +187,5 @@ Admins only, with a session token.
 - `POST /api/admin/cover-photos/{book, chapter or picture}`: adds one; the body is the PNG, JPEG or WebP itself, with its `content-type`
   (up to 12 MB, 8 photos each)
 - `DELETE /api/admin/cover-photos/{id}`
-- `POST /api/admin/book/empty` with `{ "confirm": "EMPTY" }`: deletes all chapters, covers, pictures and book details for good. People, settings
-  and reference photos stay
+- `POST /api/admin/book/empty` with `{ "confirm": "EMPTY" }`: deletes all chapters, covers, pictures and book details for good. People, notes,
+  settings and reference photos stay

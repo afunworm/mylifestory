@@ -20,7 +20,8 @@ export interface Photo { id: number; image: string }
 /** A cover or a picture in the text, as far as making it goes. */
 interface Target { key: string; kind: CoverKind; shape: Shape; get: () => Cover; set: (patch: Partial<Cover>) => void }
 const RATIOS: Record<Shape, string> = { landscape: '3:2', portrait: '2:3', square: '1:1' };
-interface Given { svg?: unknown; image_base64?: unknown }
+interface Given { svg?: unknown; image_base64?: unknown; photo_id?: unknown }
+const handedOver = (o: Given) => [o.svg, o.image_base64, o.photo_id].filter(Boolean).length;
 interface PhotoFile { name: string; type: string; data: Buffer }
 export const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml' };
 
@@ -108,15 +109,24 @@ export class CoversService {
   /** Keeps the idea for a chapter's cover until the chapter is done. */
   plan(id: unknown, prompt: unknown) { this.book.setCover(this.book.chapter(id).id, { prompt: clampStr(prompt, 4000) }); }
 
-  /** A picture made elsewhere: SVG source, or a base64 PNG, JPEG or WebP. */
+  /** A photo from a note: the file itself. */
+  notePhoto(id: unknown) {
+    const p = this.dbs.get<{ id: number; note_id: number; image: string; caption: string }>('SELECT * FROM note_photos WHERE id = ?', Number(id) || 0);
+    if (!p) throw new NotFoundException(`There is no photo with id ${id}; get_note lists the photos of a note`);
+    const ext = path.extname(p.image).slice(1);
+    return { ...p, ext, type: IMAGE_TYPES[ext], data: fs.readFileSync(path.join(IMAGES_DIR, p.image)) };
+  }
+
+  /** A picture made elsewhere: SVG source, a base64 PNG, JPEG or WebP, or a photo from a note. */
   set(owner: number, o: Given) { this.put(this.coverOf(owner), this.read(o)); }
 
   private put(t: Target, img: { data: Buffer; ext: string }) {
     this.jobs.delete(t.key);
     this.store(t, img);
   }
-  private read(o: Given) {
-    if (!o.svg === !o.image_base64) throw new BadRequestException('Give either svg or image_base64');
+  read(o: Given, max = MAX_BYTES): { data: Buffer; ext: string } {
+    if (handedOver(o) !== 1) throw new BadRequestException('Give one of svg, image_base64 and photo_id');
+    if (o.photo_id) return this.notePhoto(o.photo_id);
     let data: Buffer;
     if (o.svg) {
       let svg = String(o.svg).trim();
@@ -126,7 +136,7 @@ export class CoversService {
       if (!/<svg[^>]*\sxmlns=/.test(svg)) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
       data = Buffer.from(svg, 'utf8');
     } else data = Buffer.from(String(o.image_base64).replace(/^data:[^,]*,/, ''), 'base64');
-    return { data, ext: o.svg ? 'svg' : this.check(data) };
+    return { data, ext: o.svg ? 'svg' : this.check(data, max) };
   }
 
   /* ---------- pictures in the text ---------- */
@@ -134,8 +144,8 @@ export class CoversService {
   /** Puts a picture in a chapter: made by the image service from `prompt`, or handed over. Returns it at once, its place already kept. */
   addPicture(chapterId: unknown, o: Given & { prompt?: unknown; after?: unknown; caption?: unknown; shape?: unknown }) {
     // Everything that can be refused is checked first, so that no empty place is left behind.
-    const img = o.svg || o.image_base64 ? this.read(o) : null, own = clampStr(o.prompt, 4000);
-    if (!img && !own) throw new BadRequestException('Say what to show in prompt, or hand over a picture as svg or image_base64');
+    const img = handedOver(o) ? this.read(o) : null, own = clampStr(o.prompt, 4000);
+    if (!img && !own) throw new BadRequestException('Say what to show in prompt, or hand over a picture as svg, image_base64 or photo_id');
     if (!img) this.mustBeReady();
     const p = this.book.addPicture(chapterId, o);
     if (img) this.put(this.pictureOf(p), img); else this.make(this.pictureOf(p), own, () => this.picturePrompt(p, own));
@@ -145,7 +155,7 @@ export class CoversService {
   /** Makes a picture again, from the same idea or a new one, or swaps it for one handed over. The old one stays until then. */
   redoPicture(id: unknown, o: Given & { prompt?: unknown }) {
     const p = this.book.picture(id);
-    if (o.svg || o.image_base64) return this.put(this.pictureOf(p), this.read(o));
+    if (handedOver(o)) return this.put(this.pictureOf(p), this.read(o));
     const own = clampStr(o.prompt, 4000) || p.prompt;
     if (!own) throw new BadRequestException('This picture was handed over, so there is no idea to repeat: say in prompt what to show');
     this.make(this.pictureOf(p), own, () => this.picturePrompt(p, own));
@@ -183,14 +193,14 @@ export class CoversService {
   }
 
   /** File names are random and never reused: knowing one is what lets a browser load the picture. */
-  private save(img: { data: Buffer; ext: string }) {
+  save(img: { data: Buffer; ext: string }) {
     const name = `${crypto.randomBytes(16).toString('hex')}.${img.ext}`;
     fs.writeFileSync(path.join(IMAGES_DIR, name), img.data);
     return name;
   }
 
-  private check(b: Buffer) {
-    if (b.length > MAX_BYTES) throw new BadRequestException('That picture is too big (up to 12 MB)');
+  private check(b: Buffer, max = MAX_BYTES) {
+    if (b.length > max) throw new BadRequestException(`That picture is too big (up to ${max >= 1e6 ? `${Math.floor(max / 1e6)} MB` : `${max / 1e3} KB`})`);
     const ext = kindOf(b);
     if (!ext) throw new BadRequestException('The picture has to be a PNG, JPEG or WebP');
     return ext;

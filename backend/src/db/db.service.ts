@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DATA_DIR } from '../common/util';
 
 export const DB_FILE = 'claudebook.sqlite';
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const NOW = `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
 /**
@@ -167,7 +167,26 @@ export class DbService implements OnModuleDestroy {
         CREATE INDEX revisions_chapter ON revisions (chapter_id);
       `);
     }
-    // Next change: `if (v < 6) { ... }` here, and SCHEMA_VERSION = 6.
+    if (v < 6) {
+      this.db.exec(`
+        -- What people hand the assistant to write from.
+        CREATE TABLE notes (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          text TEXT NOT NULL,
+          used_at TEXT,                                   -- when it went into the book; NULL: waiting
+          created_at TEXT NOT NULL DEFAULT ${NOW}
+        );
+        CREATE TABLE note_photos (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+          image TEXT NOT NULL,                            -- file name in DATA_DIR/images
+          caption TEXT NOT NULL DEFAULT ''                -- what the person said about it
+        );
+        CREATE INDEX note_photos_note ON note_photos (note_id);
+      `);
+    }
+    // Next change: `if (v < 7) { ... }` here, and SCHEMA_VERSION = 7.
     if (v !== SCHEMA_VERSION) this.setMeta('schema', String(SCHEMA_VERSION));
   }
 }
