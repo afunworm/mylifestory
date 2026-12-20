@@ -154,7 +154,8 @@ Admins only, with a session token.
 - `POST /api/people/invites` with `{ "role", "note" }`: returns the `link`, shown only this once
 - `DELETE /api/people/invites/{id}`
 - `GET` and `PUT /api/admin/settings`: the site's settings. Secrets never come back; `bookPasswordSaved` and `imageApiKeySaved` say
-  whether one is stored. `bookCoverPrompt` and `chapterCoverPrompt` are the default cover instructions; an empty one goes back to the
+  whether one is stored. `writingInstructions` is what assistants are told about writing (in the MCP
+  server's instructions and in `get_book`); `bookCoverPrompt` and `chapterCoverPrompt` are the default cover instructions; any of them left empty goes back to the
   original
 - `GET /api/admin/cover-photos`: the reference photos, `{ "book": [{ "id", "image" }], "chapter": […] }`
 - `POST /api/admin/cover-photos/{book or chapter}`: adds one; the body is the PNG, JPEG or WebP itself, with its `content-type`

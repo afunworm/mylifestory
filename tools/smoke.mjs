@@ -245,6 +245,15 @@ try {
   await call('PUT', '/api/admin/settings', { bookAccess: 'members' }, admin);
   ok((await tool('delete_chapter', { chapter_id: one })).json?.length === 2 && (await fetch(`${base}/api/book/images/${cover.image}`)).status === 404, 'mcp: delete_chapter removes its cover too');
 
+  /* ---------- writing instructions ---------- */
+  const hello = async () => (await call('POST', '/api/mcp', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } } }, key)).json.result.instructions;
+  ok((await hello()).includes('the whole chapter after it') && (await tool('get_book')).json.writingInstructions.includes('the whole chapter before it'), 'writing instructions: there from the start');
+  await call('PUT', '/api/admin/settings', { writingInstructions: 'Never use the word suddenly.' }, admin);
+  ok((await hello()).endsWith('Never use the word suddenly.') && (await tool('get_book')).json.writingInstructions === 'Never use the word suddenly.', 'writing instructions: the owner decides');
+  ok(!(await call('GET', '/api/book', null, admin)).text.includes('suddenly'), 'writing instructions: not sent to readers');
+  r = await call('PUT', '/api/admin/settings', { writingInstructions: '' }, admin);
+  ok(r.json.writingInstructions.includes('the whole chapter after it'), 'writing instructions: emptying them brings the original back');
+
   /* ---------- dark mode off, and emptying the book ---------- */
   ok((await call('GET', '/api/auth/status')).json.darkMode === true && !(await call('GET', '/')).text.includes('<html data-theme'), 'dark mode: allowed by default');
   await call('PUT', '/api/admin/settings', { darkMode: false }, admin);

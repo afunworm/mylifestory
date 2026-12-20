@@ -32,6 +32,11 @@ import { Auth } from '../../core/auth';
           }
         </div>
         <div class="card">
+          <h2>Writing instructions</h2><div class="sub">What the assistant is told before it writes: what to read first, the tone, the point of view, words to avoid.</div>
+          <div class="field"><label for="wi">Instructions</label><textarea id="wi" rows="10" maxlength="6000" [(ngModel)]="s.writingInstructions"></textarea>
+            <div class="hint">Sent when an assistant connects, and each time it opens the book, so changes count from then on. Readers never see them. Empty it and save to get the original back.</div></div>
+        </div>
+        <div class="card">
           <h2>Cover pictures</h2><div class="sub">An image service that makes covers for chapters and the book. Optional: the assistant can also draw covers itself.</div>
           <label class="switch"><input type="checkbox" [(ngModel)]="s.autoCovers" /><span></span> Make a cover when a chapter is done</label>
           <div class="field"><label for="ip">Image service</label><select id="ip" [ngModel]="s.imageProvider" (ngModelChange)="provider($event)"><option value="gemini">Google Gemini (Nano Banana)</option><option value="openai">OpenAI, or a service with the same API</option></select></div>

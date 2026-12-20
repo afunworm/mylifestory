@@ -24,6 +24,8 @@ export interface Settings {
   /** make a cover as soon as a chapter is done */
   autoCovers: boolean;
   /** what the image service is always told, for the cover of the book and for those of its chapters */
+  /** what the assistant is told about writing, on connecting and with get_book */
+  writingInstructions: string;
   bookCoverPrompt: string;
   chapterCoverPrompt: string;
   /** gemini: Google's Interactions API. openai: OpenAI's images API, which other services speak too */
@@ -38,6 +40,11 @@ export interface Settings {
 const COVER_RULES = 'Painterly, atmospheric book illustration with a limited palette. Portrait format, filled to the edges. No text, letters, titles, borders or watermarks in the picture.';
 const DEFAULTS: Settings = {
   siteName: 'Claude Book', siteUrl: '', timezone: 'UTC', darkMode: true, bookAccess: 'members', bookPassword: '',
+  writingInstructions: `- Before you write, read the table of contents with the summary of every chapter, so you know where the book is going.
+- Before you write or change a chapter, read the whole chapter before it and the whole chapter after it. If one isn't written yet, go by its summary.
+- Pick up where the chapter before leaves off, and lead into the one after. Keep the voice, tense and point of view of the rest of the book.
+- Check names, places, dates and facts with search_book instead of relying on memory.
+- If what you write changes something in another chapter, say so and offer to fix it there.`,
   bookCoverPrompt: `Make the front cover art of a book. From what you are told about it, choose the one image that captures the whole book and makes people want to open it. ${COVER_RULES}`,
   chapterCoverPrompt: `Make the full-page picture that opens a chapter of a book. Read the chapter, decide which moment, place or object fits it best, and show that one thing. Don't give away how it ends. ${COVER_RULES}`,
   autoCovers: true, imageProvider: 'gemini', imageApiUrl: '', imageApiKey: '', imageModel: '', imageSize: '',
@@ -113,7 +120,7 @@ export class SettingsService {
       next.bookAccess = patch.bookAccess as Settings['bookAccess'];
     }
     if ('autoCovers' in patch) next.autoCovers = bool(patch.autoCovers);
-    for (const k of ['bookCoverPrompt', 'chapterCoverPrompt'] as const) if (k in patch) next[k] = clampStr(patch[k], 6000) || DEFAULTS[k];
+    for (const k of ['writingInstructions', 'bookCoverPrompt', 'chapterCoverPrompt'] as const) if (k in patch) next[k] = clampStr(patch[k], 6000) || DEFAULTS[k];
     if ('imageProvider' in patch) {
       if (!Object.hasOwn(IMAGE_DEFAULTS, String(patch.imageProvider))) throw new BadRequestException('Image service: gemini or openai');
       next.imageProvider = patch.imageProvider as ImageProvider;

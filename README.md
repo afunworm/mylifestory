@@ -41,6 +41,8 @@ the book open see the text appear without reloading.
 `/` is the book: peel a page over by its corner, or turn with a click, a swipe or the arrow keys. `F` makes it full screen. **Follow** turns to the newest page while a chapter is being
 written. **Settings** decides who can read: people with an account (the default), anyone with the book's password, or everyone.
 
+**Settings → Writing instructions** is what the assistant is told before it writes: what to read first, the tone, what to avoid.
+
 **Settings** can also turn dark mode off for everyone, and empty the book to start over (admins only, can't be undone).
 
 **People** makes invite links (one account each, 7 days). Readers read; editors can also connect an assistant; admins do everything.
