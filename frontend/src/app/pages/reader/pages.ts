@@ -12,10 +12,10 @@ const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(ma
 /** The biggest book that fits the space: two pages side by side, or one on narrow and tall screens. */
 export function layout(width: number, height: number, zoom: number): Layout {
   const spread = width >= 820 && width > height;
-  const w = Math.floor(spread ? Math.min((width - 40) / 2, height / 1.4, 640) : Math.min(width - 12, height / 1.25, 640));
+  const w = Math.floor(spread ? Math.min((width - 40) / 2, height / 1.4, 900) : Math.min(width - 12, height / 1.25, 900));
   const h = Math.floor(Math.min(height, w * (spread ? 1.42 : 1.8)));
   const padX = Math.round(w * 0.115), padTop = Math.round(h * 0.085);
-  const font = Math.round(clamp(w * 0.034, 15, 19) * zoom), line = Math.round(font * 1.6);
+  const font = Math.round(clamp(w * 0.034, 15, 24) * zoom), line = Math.round(font * 1.6);
   const textW = w - 2 * padX;
   const textH = Math.max(4, Math.floor((h - padTop - Math.round(h * 0.095)) / line)) * line;
   // A contents row is two lines high; the heading takes three rows on the first page.

@@ -111,6 +111,14 @@ export class CoversService {
     this.removeFile(this.book.remove(c.id));
   }
 
+  /** Empties the book and deletes all its covers. Covers still being made are thrown away when they arrive. */
+  emptyBook() {
+    const files = [BOOK, ...this.book.rows().map(c => c.id)].map(id => this.book.cover(id).image);
+    this.jobs.clear();
+    this.book.empty();
+    files.forEach(f => this.removeFile(f));
+  }
+
   private store(owner: number, img: { data: Buffer; ext: string }) {
     const old = this.book.cover(owner).image, name = this.save(img);
     this.book.setCover(owner, { image: name, state: 'ready', error: '' });

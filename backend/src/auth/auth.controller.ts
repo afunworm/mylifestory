@@ -16,7 +16,7 @@ export class AuthController {
   @Public() @Get('status')
   status(@Req() req: Request & { user?: User }) {
     const s = this.settings.get();
-    return { version: VERSION, site: s.siteName, setup: this.auth.needsSetup(), bookAccess: s.bookAccess, user: req.user ?? null };
+    return { version: VERSION, site: s.siteName, setup: this.auth.needsSetup(), bookAccess: s.bookAccess, darkMode: s.darkMode, user: req.user ?? null };
   }
 
   @Public() @Post('setup')

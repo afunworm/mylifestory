@@ -24,7 +24,7 @@ import { Auth } from './core/auth';
       <div class="muted small ver">v{{ auth.status()?.version }}</div>
       <div class="foot">
         <a class="me" routerLink="/account" routerLinkActive="active" (click)="menu.set(false)"><span class="avatar sm">{{ (auth.user()?.displayName ?? '?')[0] }}</span><span class="ellipsis">{{ auth.user()?.displayName }}</span></a>
-        <button class="ghost icon sm" (click)="theme.cycle()" [attr.aria-label]="'Theme: ' + theme.pref()" [title]="'Theme: ' + theme.pref()"><wk-icon [name]="themeIcon()" [size]="16" /></button>
+        @if (auth.darkMode()) { <button class="ghost icon sm" (click)="theme.cycle()" [attr.aria-label]="'Theme: ' + theme.pref()" [title]="'Theme: ' + theme.pref()"><wk-icon [name]="themeIcon()" [size]="16" /></button> }
         <button class="ghost icon sm" (click)="signOut()" aria-label="Sign out" title="Sign out"><wk-icon name="logout" [size]="16" /></button>
       </div>
     </aside>

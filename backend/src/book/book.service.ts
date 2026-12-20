@@ -144,6 +144,16 @@ export class BookService {
     return image;
   }
 
+  /** Back to a new, empty book. People and settings stay. Chapter ids go on counting, so nothing old is ever taken for something new. */
+  empty() {
+    this.dbs.tx(() => {
+      this.dbs.run('DELETE FROM chapters');
+      this.dbs.run('DELETE FROM covers');
+      this.dbs.run(`UPDATE book SET title = 'Untitled', subtitle = '', author = '', description = '', cover_style = '' WHERE id = 1`);
+    });
+    this.changed();
+  }
+
   setCover(owner: number, patch: Partial<Cover>) {
     const c = { ...this.cover(owner), ...patch };
     this.dbs.run(`INSERT INTO covers (owner, image, state, error, prompt) VALUES (?, ?, ?, ?, ?)

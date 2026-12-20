@@ -1,7 +1,9 @@
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { NavigationError, provideRouter, withComponentInputBinding, withInMemoryScrolling, withNavigationErrorHandler } from '@angular/router';
-import { THEME_KEY } from '../wormkit/angular';
+import { THEME_KEY, registerIcons } from '../wormkit/angular';
 import { routes } from './app.routes';
+
+registerIcons({ minimize: ['M8 3v3a2 2 0 0 1-2 2H3', 'M21 8h-3a2 2 0 0 1-2-2V3', 'M3 16h3a2 2 0 0 1 2 2v3', 'M16 21v-3a2 2 0 0 1 2-2h3'] });
 
 /**
  * After an update the old page's lazy chunks are gone (new file names), so a tab opened before it can't load the next page and would

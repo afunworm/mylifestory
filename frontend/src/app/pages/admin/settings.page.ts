@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Icon, Toasts } from '../../../wormkit/angular';
+import { Dialogs, Icon, Toasts } from '../../../wormkit/angular';
 import { Api, CoverKind, CoverPhotos, SiteSettings } from '../../core/api';
 import { Auth } from '../../core/auth';
 
@@ -19,6 +19,8 @@ import { Auth } from '../../core/auth';
           <div class="field"><label for="name">Site name</label><input id="name" [(ngModel)]="s.siteName" /><div class="hint">Shown in the sidebar, the sign-in page and the API docs.</div></div>
           <div class="field"><label for="url">Site URL</label><input id="url" [(ngModel)]="s.siteUrl" placeholder="https://example.com" /><div class="hint">The public address, used for links. Empty: taken from each request.</div></div>
           <div class="field"><label for="tz">Time zone</label><input id="tz" [(ngModel)]="s.timezone" placeholder="Europe/Berlin" /><div class="hint">Times are shown and scheduled in this zone. Default UTC.</div></div>
+          <label class="switch"><input type="checkbox" [(ngModel)]="s.darkMode" /><span></span> Dark mode</label>
+          <div class="field"><div class="hint">On: everyone picks light or dark. Off: the site and the book are always light.</div></div>
         </div>
         <div class="card">
           <h2>Who can read the book</h2><div class="sub">People with an account can always read it.</div>
@@ -52,6 +54,10 @@ import { Auth } from '../../core/auth';
               <div class="hint">Sent along each time, e.g. for a style or a character's face. Say in the instructions what they are for. Up to 8; PNG, JPEG or WebP. Saved at once.</div></div>
           </div>
         }
+        <div class="card">
+          <h2>Empty the book</h2><div class="sub">Start over: deletes every chapter, all covers, the title and the other details, for good. People, settings, cover instructions and reference photos stay.</div>
+          <button class="danger" [disabled]="emptying()" (click)="empty()">@if (emptying()) {<span class="spinner"></span>} Empty the book…</button>
+        </div>
       } @else { <div class="row"><span class="spinner"></span> Loading…</div> }
     </div>`,
   styles: [`
@@ -66,9 +72,11 @@ export class SettingsPage {
   private api = inject(Api);
   private auth = inject(Auth);
   private toasts = inject(Toasts);
+  private dialogs = inject(Dialogs);
   readonly s = signal<SiteSettings | null>(null);
   readonly busy = signal(false);
   readonly photos = signal<CoverPhotos | null>(null);
+  readonly emptying = signal(false);
   /** Which photos are on their way. */
   readonly uploading = signal<CoverKind | ''>('');
   readonly defaults = {
@@ -95,6 +103,14 @@ export class SettingsPage {
     try { for (const f of files) this.photos.set(await this.api.addCoverPhoto(kind, f)); } catch (e) { this.toasts.bad(e); } finally { this.uploading.set(''); }
   }
   async removePhoto(id: number) { try { this.photos.set(await this.api.removeCoverPhoto(id)); } catch (e) { this.toasts.bad(e); } }
+
+  async empty() {
+    const typed = await this.dialogs.prompt('Empty the book?', 'Type EMPTY to go on', '', { ok: 'Delete everything in it', text: "All chapters and covers are deleted. This can't be undone, and there is no copy." });
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== 'EMPTY') { this.toasts.info('Nothing was deleted'); return; }
+    this.emptying.set(true);
+    try { await this.api.emptyBook(); this.toasts.ok('The book is empty'); } catch (e) { this.toasts.bad(e); } finally { this.emptying.set(false); }
+  }
 
   async save() {
     const s = this.s(); if (!s) return;

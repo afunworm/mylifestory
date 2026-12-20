@@ -10,6 +10,7 @@
   --paper-ink: light-dark(#2b2118, #dccfb9);
   --paper-muted: light-dark(#7d6c58, #998a75);
   --paper-edge: light-dark(#d8ccb4, #453b30);
+  --paper-shine: light-dark(rgba(255, 252, 244, .5), rgba(255, 236, 208, .13));
 }
 
 // A chapter's running text, in columns as big as a page. Here and not in the component, because the text arrives as HTML. The hidden

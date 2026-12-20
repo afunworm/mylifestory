@@ -3,9 +3,9 @@ import { Injectable } from '@angular/core';
 export type Role = 'admin' | 'editor' | 'reader';
 export type Access = 'members' | 'password' | 'public';
 export interface User { id: number; username: string; displayName: string; role: Role; createdAt: string }
-export interface Status { version: string; site: string; setup: boolean; bookAccess: Access; user: User | null }
+export interface Status { version: string; site: string; setup: boolean; bookAccess: Access; darkMode: boolean; user: User | null }
 export interface Session { token: string; user: User }
-export interface SiteSettings { siteName: string; siteUrl: string; timezone: string;
+export interface SiteSettings { siteName: string; siteUrl: string; timezone: string; darkMode: boolean;
   bookAccess: Access; bookPassword: string; bookPasswordSaved: boolean;
   autoCovers: boolean; bookCoverPrompt: string; chapterCoverPrompt: string; imageProvider: 'gemini' | 'openai'; imageApiUrl: string; imageApiKey: string; imageApiKeySaved: boolean; imageModel: string; imageSize: string;
 }
@@ -67,6 +67,7 @@ export class Api {
   logoutEverywhere = () => this.post<{ ok: true }>('/auth/logout-everywhere');
   settings = () => this.get<SiteSettings>('/admin/settings');
   saveSettings = (s: Partial<SiteSettings>) => this.put<SiteSettings>('/admin/settings', s);
+  emptyBook = () => this.post<{ ok: true }>('/admin/book/empty', { confirm: 'EMPTY' });
   coverPhotos = () => this.get<CoverPhotos>('/admin/cover-photos');
   addCoverPhoto = (kind: CoverKind, file: File) => this.post<CoverPhotos>(`/admin/cover-photos/${kind}`, file);
   removeCoverPhoto = (id: number) => this.del<CoverPhotos>(`/admin/cover-photos/${id}`);

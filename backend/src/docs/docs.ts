@@ -91,13 +91,13 @@ export function renderMarkdown(md: string, origin: string): { html: string; head
 /** JSON that is safe inside a <script> element. */
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').replace(new RegExp(String.fromCharCode(0x2028), 'g'), '\\u2028').replace(new RegExp(String.fromCharCode(0x2029), 'g'), '\\u2029');
 
-export function docsPage(o: { md: string; base: string; site: string; version: string; css: string }) {
+export function docsPage(o: { md: string; base: string; site: string; version: string; css: string; dark: boolean }) {
   const { html, headings, code } = renderMarkdown(o.md, o.base);
   const toc = headings.filter(h => h.level === 2 || h.level === 3)
     .map(h => `<a href="#${h.id}" class="${h.level === 3 ? 'sub' : ''}" data-id="${h.id}">${esc(h.text)}</a>`).join('');
   const site = esc(o.site);
   return `<!doctype html>
-<html lang="en">
+<html lang="en"${o.dark ? '' : ' data-theme="light"'}>
 <head>
 <meta charset="utf-8">
 <title>API reference · ${site}</title>
@@ -106,7 +106,7 @@ export function docsPage(o: { md: string; base: string; site: string; version: s
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="alternate" type="text/markdown" href="/docs/api.md" title="This reference as Markdown">
 <link rel="describedby" type="application/json" href="/api/openapi.json" title="OpenAPI 3.1">
-<script>try{var t=localStorage.getItem('cb-theme');if(t&&t!=='system')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+${o.dark ? `<script>try{var t=localStorage.getItem('cb-theme');if(t&&t!=='system')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>` : ''}
 ${o.css ? `<link rel="stylesheet" href="${esc(o.css)}">` : ''}
 <style>
 *{box-sizing:border-box}html{scroll-padding-top:76px}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 var(--font);-webkit-font-smoothing:antialiased}

@@ -40,7 +40,7 @@ curl {{BASE}}/api/auth/status
 ```
 
 ```json
-{ "version": "{{VERSION}}", "site": "{{SITE}}", "setup": false, "bookAccess": "members", "user": null }
+{ "version": "{{VERSION}}", "site": "{{SITE}}", "setup": false, "bookAccess": "members", "darkMode": true, "user": null }
 ```
 
 #### `POST /api/auth/login`
@@ -160,3 +160,5 @@ Admins only, with a session token.
 - `POST /api/admin/cover-photos/{book or chapter}`: adds one; the body is the PNG, JPEG or WebP itself, with its `content-type`
   (up to 12 MB, 8 photos each)
 - `DELETE /api/admin/cover-photos/{id}`
+- `POST /api/admin/book/empty` with `{ "confirm": "EMPTY" }`: deletes all chapters, covers and book details for good. People, settings
+  and reference photos stay

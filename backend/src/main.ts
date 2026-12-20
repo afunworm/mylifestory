@@ -51,7 +51,7 @@ async function bootstrap() {
   app.use('/docs', (req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (req.method !== 'GET' || req.path !== '/' || !fs.existsSync(DOCS_FILE)) return next();
     res.setHeader('Cache-Control', 'no-cache'); res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.type('html').send(docsPage({ md: docsMd(req), base: base(req), site: site(), version: VERSION, css: appCss() }));
+    res.type('html').send(docsPage({ md: docsMd(req), base: base(req), site: site(), version: VERSION, css: appCss(), dark: settings.get().darkMode }));
   });
   app.use('/api/openapi.json', (req: express.Request, res: express.Response) => {
     res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Cache-Control', 'public, max-age=300');
@@ -82,7 +82,9 @@ async function bootstrap() {
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('X-Frame-Options', 'SAMEORIGIN');
       res.setHeader('Referrer-Policy', 'same-origin');
-      res.sendFile(index);
+      if (settings.get().darkMode) return res.sendFile(index);
+      // Light from the first paint, before the app has loaded (the script in index.html leaves a light-only page alone).
+      res.type('html').send(fs.readFileSync(index, 'utf8').replace('<html ', '<html data-theme="light" data-light-only '));
     });
   } else Logger.warn(`No frontend build at ${STATIC_DIR} (API only; run "ng serve" in frontend/)`, 'Static');
 

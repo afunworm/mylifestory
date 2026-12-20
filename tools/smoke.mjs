@@ -245,6 +245,21 @@ try {
   await call('PUT', '/api/admin/settings', { bookAccess: 'members' }, admin);
   ok((await tool('delete_chapter', { chapter_id: one })).json?.length === 2 && (await fetch(`${base}/api/book/images/${cover.image}`)).status === 404, 'mcp: delete_chapter removes its cover too');
 
+  /* ---------- dark mode off, and emptying the book ---------- */
+  ok((await call('GET', '/api/auth/status')).json.darkMode === true && !(await call('GET', '/')).text.includes('<html data-theme'), 'dark mode: allowed by default');
+  await call('PUT', '/api/admin/settings', { darkMode: false }, admin);
+  ok((await call('GET', '/api/auth/status')).json.darkMode === false && (await call('GET', '/')).text.includes('<html data-theme="light" data-light-only ') && (await call('GET', '/docs')).text.includes('data-theme="light"'), 'dark mode: off, pages are light from the start');
+  await call('PUT', '/api/admin/settings', { darkMode: true }, admin);
+  const art = (await tool('get_book')).json.cover.image;
+  r = await call('POST', '/api/admin/book/empty', { confirm: 'EMPTY' }, bob);
+  ok(r.status === 403, 'empty the book: admins only');
+  r = await call('POST', '/api/admin/book/empty', {}, admin);
+  ok(r.status === 400 && (await tool('get_book')).json.chapters.length === 2, 'empty the book: has to be confirmed');
+  r = await call('POST', '/api/admin/book/empty', { confirm: 'EMPTY' }, admin);
+  const blank = (await tool('get_book')).json;
+  ok(r.status === 201 && blank.chapters.length === 0 && blank.title === 'Untitled' && blank.cover.state === 'none', 'empty the book: nothing left');
+  ok(art && (await fetch(`${base}/api/book/images/${art}`)).status === 404 && (await call('GET', '/api/people', null, admin)).json.people.length === 2, 'empty the book: covers are deleted, people stay');
+
   /* ---------- connecting an app (OAuth) ---------- */
   r = await call('GET', '/.well-known/oauth-protected-resource/api/mcp');
   ok(r.json?.resource === `${base}/api/mcp`, 'oauth: resource metadata');

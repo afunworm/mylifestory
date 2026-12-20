@@ -16,6 +16,8 @@ export interface Settings {
   siteUrl: string;
   /** IANA zone used to show and schedule times */
   timezone: string;
+  /** false: the site is always light, for everyone */
+  darkMode: boolean;
   /** who may read the book: people with an account, anyone with the book's password, or everyone */
   bookAccess: 'members' | 'password' | 'public';
   bookPassword: string;
@@ -35,7 +37,7 @@ export interface Settings {
 
 const COVER_RULES = 'Painterly, atmospheric book illustration with a limited palette. Portrait format, filled to the edges. No text, letters, titles, borders or watermarks in the picture.';
 const DEFAULTS: Settings = {
-  siteName: 'Claude Book', siteUrl: '', timezone: 'UTC', bookAccess: 'members', bookPassword: '',
+  siteName: 'Claude Book', siteUrl: '', timezone: 'UTC', darkMode: true, bookAccess: 'members', bookPassword: '',
   bookCoverPrompt: `Make the front cover art of a book. From what you are told about it, choose the one image that captures the whole book and makes people want to open it. ${COVER_RULES}`,
   chapterCoverPrompt: `Make the full-page picture that opens a chapter of a book. Read the chapter, decide which moment, place or object fits it best, and show that one thing. Don't give away how it ends. ${COVER_RULES}`,
   autoCovers: true, imageProvider: 'gemini', imageApiUrl: '', imageApiKey: '', imageModel: '', imageSize: '',
@@ -105,6 +107,7 @@ export class SettingsService {
       if (!validZone(z)) throw new BadRequestException(`"${z}" is not a time zone (try Europe/Berlin or America/New_York)`);
       next.timezone = z;
     }
+    if ('darkMode' in patch) next.darkMode = bool(patch.darkMode);
     if ('bookAccess' in patch) {
       if (!['members', 'password', 'public'].includes(String(patch.bookAccess))) throw new BadRequestException('Book access: members, password or public');
       next.bookAccess = patch.bookAccess as Settings['bookAccess'];

@@ -8,6 +8,8 @@ export class Auth {
   private api = inject(Api);
   readonly status = signal<Status | null>(null);
   readonly user = computed(() => this.status()?.user ?? null);
+  /** False when an admin turned dark mode off for everyone. */
+  readonly darkMode = computed(() => this.status()?.darkMode ?? !document.documentElement.hasAttribute('data-light-only'));
   readonly canWrite = computed(() => this.user()?.role === 'admin' || this.user()?.role === 'editor');
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
 
