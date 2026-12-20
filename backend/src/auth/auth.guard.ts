@@ -15,7 +15,7 @@ export const bearer = (req: any): string | undefined => {
   return h.startsWith('Bearer ') ? h.slice(7).trim() : undefined;
 };
 
-/** Global: every route needs a signed-in user unless it is @Public(). @Roles('admin') narrows it to site admins. */
+/** Global: every route needs a signed-in user unless it is @Public(). @Roles(...) narrows it. */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(private readonly auth: AuthService, private readonly reflector: Reflector) {}
@@ -29,7 +29,7 @@ export class AuthGuard implements CanActivate {
     if (meta<boolean>(PUBLIC)) return true;
     if (!user) throw new UnauthorizedException(token ? 'Your session ended; sign in again' : 'Sign in first');
     const roles = meta<Role[]>(ROLES);
-    if (roles && !roles.includes(user.role)) throw new ForbiddenException('Only an admin can do that');
+    if (roles && !roles.includes(user.role)) throw new ForbiddenException(roles.length > 1 ? 'Your account can only read' : 'Only an admin can do that');
     return true;
   }
 }

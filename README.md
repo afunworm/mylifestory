@@ -11,16 +11,40 @@ npm start
 Installs what's needed, builds what changed and starts on http://localhost:3700. The first visit asks you to create the admin
 account. Needs Node 22.22 or newer (a newer one installed with nvm is picked up automatically).
 
-Everything it keeps (the SQLite database and generated secrets) lives in `./data` (`DATA_DIR` to change it).
+Everything it keeps (the SQLite database, cover pictures and generated secrets) lives in `./data` (`DATA_DIR` to change it).
 
 ## Docker
 
-```bash
-docker compose up -d --build
-```
+| File | For |
+| --- | --- |
+| `docker-compose.yml` | On its own: `docker compose up -d --build`, then http://localhost:3700 (this computer only, unless `BIND=0.0.0.0`) |
+| `docker-compose-dokploy.yml` | The same plus Dokploy's network. Set it as the Compose Path; the domain goes to service `claudebook`, port 3700 |
+| `docker-compose-pangolin.yml` | The same plus Pangolin's network; the target is `http://claudebook:3700` |
 
-One container on port 3700; data in the named volume `claudebook_data` at `/data`. Optional `JWT_SECRET` and `SETTINGS_KEY`
-(otherwise generated once and kept in the volume).
+One container; data in the named volume `claudebook_data` at `/data`. Optional settings are in `.env.example`.
+
+## Writing the book
+
+Open **Connect** and add the address shown there (`https://your-site/api/mcp`) to the assistant as an MCP server. It signs in through
+the browser, or uses a key made on that page. The assistant plans chapters, writes them part by part and finishes them; people who have
+the book open see the text appear without reloading.
+
+| Tools | |
+| --- | --- |
+| `get_book`, `update_book`, `search_book` | Details, table of contents, finding a passage |
+| `add_chapters`, `get_chapter`, `write_chapter`, `edit_chapter`, `update_chapter`, `delete_chapter` | Chapters (planned, writing, done) |
+| `generate_cover`, `set_cover` | Covers for chapters and the book: from an image service, or a picture the assistant drew |
+| `list_people`, `invite_person`, `remove_access` | Admins only |
+
+## Reading it, and who may
+
+`/` is the book: turn pages with a click, a swipe or the arrow keys. **Follow** turns to the newest page while a chapter is being
+written. **Settings** decides who can read: people with an account (the default), anyone with the book's password, or everyone.
+
+**People** makes invite links (one account each, 7 days). Readers read; editors can also connect an assistant; admins do everything.
+
+**Settings, Cover pictures** takes a key for an image service with the OpenAI images API. With it, every chapter gets a cover when it
+is done.
 
 ## API
 

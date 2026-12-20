@@ -5,5 +5,7 @@ data
 data-*
 *.log
 .git
-docker-compose.yml
 tools/smoke.mjs
+docker-compose*.yml
+.env*
+.claude

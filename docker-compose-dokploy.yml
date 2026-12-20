@@ -1,0 +1,18 @@
+# docker-compose.yml plus Dokploy's network, so its proxy can reach the app.
+# In Dokploy, set the app's Compose Path to ./docker-compose-dokploy.yml and add a domain for service claudebook, port 3700. By hand:
+#   docker compose -f docker-compose-dokploy.yml up -d --build
+# Use it instead of docker-compose.yml, not together with it. Same container, same data. The network must exist already.
+volumes:
+  claudebook_data:
+
+networks:
+  dokploy-network:
+    external: true
+
+services:
+  claudebook:
+    extends:
+      file: docker-compose.yml
+      service: claudebook
+    networks:
+      - dokploy-network

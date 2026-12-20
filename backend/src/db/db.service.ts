@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DATA_DIR } from '../common/util';
 
 export const DB_FILE = 'claudebook.sqlite';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const NOW = `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 
 /**
@@ -55,7 +55,81 @@ export class DbService implements OnModuleDestroy {
         CREATE TABLE settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       `);
     }
-    // Next change: `if (v < 2) { ... }` here, and SCHEMA_VERSION = 2.
+    if (v < 2) {
+      this.db.exec(`
+        -- roles are admin | editor (may connect an assistant and write) | reader
+        UPDATE users SET role = 'reader' WHERE role = 'user';
+
+        CREATE TABLE book (
+          id INTEGER PRIMARY KEY CHECK (id = 1),          -- one site, one book
+          title TEXT NOT NULL DEFAULT 'Untitled',
+          subtitle TEXT NOT NULL DEFAULT '',
+          author TEXT NOT NULL DEFAULT '',
+          description TEXT NOT NULL DEFAULT '',
+          cover_style TEXT NOT NULL DEFAULT '',           -- the look every generated cover shares
+          rev INTEGER NOT NULL DEFAULT 1                  -- goes up with every change to anything in the book
+        );
+        INSERT INTO book (id) VALUES (1);
+
+        CREATE TABLE chapters (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          position INTEGER NOT NULL,
+          title TEXT NOT NULL,
+          summary TEXT NOT NULL DEFAULT '',
+          content TEXT NOT NULL DEFAULT '',               -- Markdown
+          status TEXT NOT NULL DEFAULT 'planned',         -- planned | writing | done
+          rev INTEGER NOT NULL DEFAULT 1,                 -- book.rev when it last changed
+          created_at TEXT NOT NULL DEFAULT ${NOW},
+          updated_at TEXT NOT NULL DEFAULT ${NOW}
+        );
+        CREATE INDEX chapters_position ON chapters (position);
+
+        CREATE TABLE covers (
+          owner INTEGER PRIMARY KEY,                      -- a chapter id, or 0 for the book itself
+          image TEXT NOT NULL DEFAULT '',                 -- file name in DATA_DIR/images
+          state TEXT NOT NULL DEFAULT 'none',             -- none | generating | ready | failed
+          error TEXT NOT NULL DEFAULT '',
+          prompt TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE invites (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          hash TEXT NOT NULL UNIQUE,
+          role TEXT NOT NULL,
+          note TEXT NOT NULL DEFAULT '',
+          expires_at TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT ${NOW}
+        );
+
+        -- What may call the MCP server for someone: a key they made, or an app they allowed (OAuth).
+        CREATE TABLE connections (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          hash TEXT NOT NULL UNIQUE,
+          client_id TEXT,                                 -- OAuth only
+          refresh_hash TEXT UNIQUE,                       -- OAuth only
+          expires_at TEXT,                                -- OAuth only: when the access token ends
+          last_used_at TEXT,
+          created_at TEXT NOT NULL DEFAULT ${NOW}
+        );
+        CREATE TABLE oauth_clients (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          redirect_uris TEXT NOT NULL,                    -- JSON array
+          created_at TEXT NOT NULL DEFAULT ${NOW}
+        );
+        CREATE TABLE oauth_codes (
+          hash TEXT PRIMARY KEY,
+          client_id TEXT NOT NULL,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          redirect_uri TEXT NOT NULL,
+          challenge TEXT NOT NULL,
+          expires_at TEXT NOT NULL
+        );
+      `);
+    }
+    // Next change: `if (v < 3) { ... }` here, and SCHEMA_VERSION = 3.
     if (v !== SCHEMA_VERSION) this.setMeta('schema', String(SCHEMA_VERSION));
   }
 }

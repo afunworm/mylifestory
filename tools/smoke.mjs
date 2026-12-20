@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // Smoke test: the wormkit check, then a server on an empty data folder and a walk through the API.
 //   node tools/smoke.mjs                 (build first: npx tsc -p backend/tsconfig.json, cd frontend && npx ng build)
-//   node tools/smoke.mjs http://host:port   against a server you started yourself (skips starting one)
+//   node tools/smoke.mjs http://host:port   against a server you started yourself (skips starting one). In Docker, also
+//     set IMAGE_HOST=host.docker.internal, so the container finds the pretend image service of this test
 // Add a request here for every endpoint you add (and a refusal for routes that need a role or scope).
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,15 +62,178 @@ try {
   r = await call('GET', '/api/auth/me', null, admin);
   ok(r.status === 200 && r.json.username === 'admin', 'me: returns the account');
 
-  r = await call('POST', '/api/auth/register', { username: 'bob', password: 'another long one' });
-  ok(r.status === 403, 'register: closed by default');
-  r = await call('PUT', '/api/admin/settings', { siteName: 'Smoke', allowSignup: true, timezone: 'Not/AZone' }, admin);
+  r = await call('PUT', '/api/admin/settings', { siteName: 'Smoke', timezone: 'Not/AZone' }, admin);
   ok(r.status === 400, 'settings: refuses an unknown time zone');
-  r = await call('PUT', '/api/admin/settings', { siteName: 'Smoke', allowSignup: true, timezone: 'Europe/Berlin' }, admin);
-  ok(r.status === 200 && r.json.siteName === 'Smoke' && r.json.allowSignup === true, 'settings: saved');
-  r = await call('POST', '/api/auth/register', { username: 'bob', password: 'another long one' });
-  ok(r.status === 201 && r.json.user.role === 'user', 'register: open after the setting');
+  r = await call('PUT', '/api/admin/settings', { siteName: 'Smoke', timezone: 'Europe/Berlin' }, admin);
+  ok(r.status === 200 && r.json.siteName === 'Smoke', 'settings: saved');
+
+  /* ---------- invites and people ---------- */
+  r = await call('POST', '/api/people/invites', { role: 'reader', note: 'Bob' }, admin);
+  const link = r.json?.link ?? '', invite = link.split('#')[1];
+  ok(r.status === 201 && link.startsWith(`${base}/join#`), 'invite: gives a link');
+  r = await call('POST', '/api/auth/invite', { token: 'nope' });
+  ok(r.status === 404, 'invite: unknown token refused');
+  r = await call('POST', '/api/auth/invite', { token: invite });
+  ok(r.status === 201 && r.json.role === 'reader', 'invite: says what it is for');
+  r = await call('POST', '/api/auth/join', { token: invite, username: 'bob', password: 'short' });
+  ok(r.status === 400, 'join: a bad password does not use the invite up');
+  r = await call('POST', '/api/auth/join', { token: invite, username: 'bob', password: 'another long one' });
+  ok(r.status === 201 && r.json.user.role === 'reader', 'join: makes the account');
   const bob = r.json?.token;
+  r = await call('POST', '/api/auth/join', { token: invite, username: 'eve', password: 'another long one' });
+  ok(r.status === 404, 'join: an invite works once');
+  r = await call('GET', '/api/people', null, bob);
+  ok(r.status === 403, 'people: admins only');
+  r = await call('PATCH', '/api/people/1', { role: 'reader' }, admin);
+  ok(r.status === 400, 'people: admins cannot demote themselves');
+  r = await call('POST', '/api/connections', { name: 'x' }, bob);
+  ok(r.status === 403, 'connections: not for readers');
+
+  /* ---------- the MCP server ---------- */
+  r = await call('POST', '/api/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  ok(r.status === 401, 'mcp: needs a key');
+  r = await call('POST', '/api/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, admin);
+  ok(r.status === 401, 'mcp: a web session is not a key');
+  r = await call('POST', '/api/connections', { name: 'smoke' }, admin);
+  const key = r.json?.key;
+  ok(key?.startsWith('cb_'), 'connections: makes a key');
+  r = await call('GET', '/api/auth/me', null, key);
+  ok(r.status === 401, 'a key only opens the MCP server');
+  const rpc = async (method, params, k = key) => (await call('POST', '/api/mcp', { jsonrpc: '2.0', id: 1, method, params }, k)).json;
+  const tool = async (name, args = {}, k) => {
+    const j = await rpc('tools/call', { name, arguments: args }, k), text = j?.result?.content?.[0]?.text ?? '';
+    let json = null; try { json = JSON.parse(text); } catch { /* plain text */ }
+    return { bad: !!j?.error || !!j?.result?.isError, text: text || j?.error?.message, json };
+  };
+  r = await rpc('initialize', { protocolVersion: '2025-06-18' });
+  ok(r.result?.protocolVersion === '2025-06-18' && r.result.instructions, 'mcp: initialize');
+  r = await call('POST', '/api/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' }, key);
+  ok(r.status === 202, 'mcp: notifications get no answer');
+  r = await rpc('tools/list');
+  ok(r.result?.tools.length === 14 && r.result.tools.every(t => t.inputSchema && !('admin' in t)), 'mcp: lists the tools');
+
+  await tool('update_book', { title: 'The Smoke', author: 'A. Tester', description: 'A test.' });
+  r = await tool('add_chapters', { chapters: [{ title: 'One', summary: 'secret plan' }, { title: 'Two' }, { title: 'Three' }] });
+  const [one, two, three] = r.json?.added ?? [];
+  ok(one && two && three, 'mcp: add_chapters');
+  ok((await tool('update_chapter', { chapter_id: two, status: 'done' })).bad, 'mcp: an empty chapter cannot be done');
+  r = await tool('update_chapter', { chapter_id: three, position: 1 });
+  ok(r.json?.map(c => c.id).join() === [three, one, two].join(), 'mcp: moving a chapter');
+  await tool('write_chapter', { chapter_id: one, mode: 'append', content: 'It was *dark*.' });
+  r = await tool('write_chapter', { chapter_id: one, mode: 'append', content: '<script>alert(1)</script> [x](javascript:alert(1)) ![p](https://example.com/p.png)' });
+  ok(r.json?.status === 'writing', 'mcp: write_chapter appends');
+  ok((await tool('write_chapter', { chapter_id: one, content: 'x' })).bad, 'mcp: write_chapter wants a mode');
+  ok((await tool('edit_chapter', { chapter_id: one, old_text: 'missing', new_text: '' })).bad, 'mcp: edit_chapter wants an exact passage');
+  ok(!(await tool('edit_chapter', { chapter_id: one, old_text: 'was *dark*', new_text: 'was *$& bright*' })).bad, 'mcp: edit_chapter');
+  r = await tool('get_chapter', { chapter_id: one });
+  ok(r.json?.content.startsWith('It was *$& bright*.\n\n<script>'), 'mcp: get_chapter has the edit, word for word');
+  r = await tool('search_book', { query: 'BRIGHT' });
+  ok(r.json?.length === 1 && r.json[0].chapter_id === one, 'mcp: search_book');
+
+  /* ---------- covers, from a pretend image service ---------- */
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  let asked = null;
+  const images = createServer((req, res) => {
+    let body = '';
+    req.on('data', d => (body += d)).on('end', () => {
+      asked = { url: req.url, auth: req.headers.authorization, ...JSON.parse(body) };
+      const bad = asked.prompt.includes('FAIL');
+      res.writeHead(bad ? 400 : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(bad ? { error: { message: 'refused' } } : { data: [{ b64_json: png }] }));
+    });
+  });
+  await new Promise(done => images.listen(0, process.env.IMAGE_HOST ? '0.0.0.0' : '127.0.0.1', done));
+  const coverOf = async id => {
+    for (let i = 0; i < 50; i++) {
+      const b = (await tool('get_book')).json, c = id ? b.chapters.find(x => x.id === id).cover : b.cover;
+      if (c.state !== 'generating') return c;
+      await new Promise(s => setTimeout(s, 60));
+    }
+    return {};
+  };
+  ok((await tool('generate_cover')).bad, 'covers: generating needs an image service');
+  r = await call('PUT', '/api/admin/settings', { imageApiUrl: `http://${process.env.IMAGE_HOST || '127.0.0.1'}:${images.address().port}/v1`, imageApiKey: 'sk-smoke' }, admin);
+  ok(r.json?.imageApiKeySaved === true && r.json.imageApiKey === '', 'settings: the image key never comes back');
+  await tool('update_chapter', { chapter_id: one, status: 'done' });
+  const cover = await coverOf(one);
+  ok(cover.state === 'ready' && cover.image.endsWith('.png') && asked?.auth === 'Bearer sk-smoke' && asked.prompt.includes('secret plan'), 'covers: a done chapter gets one by itself');
+  r = await fetch(`${base}/api/book/images/${cover.image}`);
+  ok(r.status === 200 && r.headers.get('content-type') === 'image/png' && r.headers.get('content-security-policy')?.includes('sandbox'), 'covers: served');
+  await tool('generate_cover', { chapter_id: one, prompt: 'FAIL' });
+  const failedCover = await coverOf(one);
+  ok(failedCover.state === 'failed' && failedCover.error.includes('refused') && failedCover.image === cover.image, 'covers: a failure says why and keeps the old picture');
+  ok((await tool('set_cover', { svg: '<p>no</p>' })).bad && (await tool('set_cover', { image_base64: 'aGVsbG8=' })).bad, 'covers: refuses what is not a picture');
+  ok(!(await tool('set_cover', { svg: '<svg viewBox="0 0 2 3"><rect width="2" height="3"/></svg>' })).bad && (await coverOf()).image.endsWith('.svg'), 'covers: takes an SVG for the book');
+  images.close();
+
+  /* ---------- reading ---------- */
+  r = await call('GET', '/api/book');
+  ok(r.status === 401, 'book: members only by default');
+  r = await call('GET', '/api/book', null, bob);
+  ok(r.status === 200 && r.json.title === 'The Smoke' && r.json.chapters.length === 3, 'book: a reader reads it');
+  ok(!r.text.includes('secret plan') && !('coverStyle' in r.json), 'book: the plan stays with the writers');
+  r = await call('GET', `/api/book/chapters/${one}`, null, bob);
+  ok(r.json?.html.includes('<em>') && !/<script|<img|href="javascript/i.test(r.json.html), 'book: chapter as safe HTML');
+  r = await call('PUT', '/api/admin/settings', { bookAccess: 'password' }, admin);
+  ok(r.status === 400, 'settings: password access needs a password');
+  await call('PUT', '/api/admin/settings', { bookAccess: 'password', bookPassword: 'open sesame' }, admin);
+  r = await call('POST', '/api/book/unlock', { password: 'wrong' });
+  ok(r.status === 401, 'unlock: wrong password');
+  const pass = (await call('POST', '/api/book/unlock', { password: 'open sesame' })).json?.reader;
+  const read = async t => (await fetch(`${base}/api/book`, { headers: t ? { 'x-reader': t } : {} })).status;
+  ok(await read(pass) === 200 && await read() === 401, 'unlock: the password opens the book');
+  r = await call('GET', '/api/auth/me', null, pass);
+  ok(r.status === 401, 'unlock: a reader token is not an account');
+
+  const stream = new AbortController();
+  const events = (await fetch(`${base}/api/book/events`, { headers: { 'x-reader': pass }, signal: stream.signal })).body.getReader();
+  const nextRev = async () => JSON.parse(new TextDecoder().decode((await events.read()).value).replace('data: ', '')).rev;
+  const before = await nextRev();
+  await tool('write_chapter', { chapter_id: two, mode: 'append', content: 'More.' });
+  ok(await nextRev() > before, 'events: a change is announced');
+  stream.abort();
+
+  await call('PUT', '/api/admin/settings', { bookPassword: 'another one' }, admin);
+  ok(await read(pass) === 401, 'unlock: a new password ends old access');
+  await call('PUT', '/api/admin/settings', { bookAccess: 'public' }, admin);
+  ok(await read() === 200, 'book: public when set so');
+  await call('PUT', '/api/admin/settings', { bookAccess: 'members' }, admin);
+  ok((await tool('delete_chapter', { chapter_id: one })).json?.length === 2 && (await fetch(`${base}/api/book/images/${cover.image}`)).status === 404, 'mcp: delete_chapter removes its cover too');
+
+  /* ---------- connecting an app (OAuth) ---------- */
+  r = await call('GET', '/.well-known/oauth-protected-resource/api/mcp');
+  ok(r.json?.resource === `${base}/api/mcp`, 'oauth: resource metadata');
+  const meta = (await call('GET', '/.well-known/oauth-authorization-server')).json;
+  r = await call('POST', '/api/oauth/register', { client_name: 'Bad', redirect_uris: ['http://evil.example/cb'] });
+  ok(r.status === 400 && r.json.error === 'invalid_redirect_uri', 'oauth: refuses plain http addresses');
+  r = await call('POST', new URL(meta.registration_endpoint).pathname, { client_name: 'App', redirect_uris: ['https://app.example/cb'] });
+  const client_id = r.json?.client_id, verifier = 'v'.repeat(50);
+  const ask = { client_id, redirect_uri: 'https://app.example/cb', response_type: 'code', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state: 's1' };
+  r = await call('POST', '/api/oauth/check', { ...ask, redirect_uri: 'https://evil.example/cb' }, admin);
+  ok(r.status === 400, 'oauth: refuses another address');
+  r = await call('POST', '/api/oauth/decide', { request: ask, allow: true }, bob);
+  ok(r.status === 403, 'oauth: readers cannot connect apps');
+  const back = new URL((await call('POST', '/api/oauth/decide', { request: ask, allow: true }, admin)).json.redirect);
+  ok(back.host === 'app.example' && back.searchParams.get('state') === 's1', 'oauth: back to the app');
+  const token = async b => { const x = await fetch(`${base}/api/oauth/token`, { method: 'POST', body: new URLSearchParams(b) }); return { status: x.status, json: await x.json() }; };
+  const grant = { grant_type: 'authorization_code', client_id, redirect_uri: ask.redirect_uri, code: back.searchParams.get('code'), code_verifier: verifier };
+  const t1 = await token(grant);
+  ok(t1.status === 200 && (await rpc('ping', {}, t1.json.access_token)).result, 'oauth: the token opens the MCP server');
+  ok((await token(grant)).status === 400, 'oauth: a code works once');
+  const refresh = { grant_type: 'refresh_token', client_id, refresh_token: t1.json.refresh_token };
+  const t2 = await token(refresh);
+  ok(t2.status === 200 && (await token(refresh)).status === 400 && (await rpc('ping', {}, t1.json.access_token))?.error === 'invalid_token', 'oauth: refreshing replaces both tokens');
+
+  /* ---------- inviting through MCP, and losing access ---------- */
+  ok((await tool('invite_person', { role: 'admin' })).bad, 'mcp: no admin invites');
+  const editorLink = (await tool('invite_person', { role: 'editor' })).json?.link;
+  const ed = (await call('POST', '/api/auth/join', { token: editorLink.split('#')[1], username: 'edith', password: 'another long one' })).json;
+  const edKey = (await call('POST', '/api/connections', {}, ed.token)).json.key;
+  ok((await tool('get_book', {}, edKey)).json && (await tool('invite_person', { role: 'reader' }, edKey)).bad, 'mcp: editors write but do not invite');
+  await call('PATCH', `/api/people/${ed.user.id}`, { role: 'reader' }, admin);
+  ok((await rpc('ping', {}, edKey))?.error === 'invalid_token', 'mcp: a demoted editor loses access');
+  ok(!(await tool('remove_access', { person_id: ed.user.id })).bad && (await call('GET', '/api/auth/me', null, ed.token)).status === 401, 'mcp: remove_access');
+
   r = await call('GET', '/api/admin/settings', null, bob);
   ok(r.status === 403, 'settings: admins only');
 

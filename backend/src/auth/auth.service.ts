@@ -1,11 +1,13 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { DbService } from '../db/db.service';
-import { SettingsService } from '../settings/settings.service';
-import { clampStr } from '../common/util';
+import { clampStr, inMs, now, randomToken, sha256 } from '../common/util';
 
-export type Role = 'admin' | 'user';
+/** admin: everything. editor: reads, and connects an assistant that writes. reader: reads. */
+export type Role = 'admin' | 'editor' | 'reader';
+export const ROLES: Role[] = ['admin', 'editor', 'reader'];
+const INVITE_DAYS = 7;
 export interface User { id: number; username: string; displayName: string; role: Role; createdAt: string }
 interface Row { id: number; username: string; display_name: string; pass: string; role: Role; disabled: number; token_version: number; created_at: string }
 
@@ -15,7 +17,7 @@ const pub = (r: Row): User => ({ id: r.id, username: r.username, displayName: r.
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly dbs: DbService, private readonly jwt: JwtService, private readonly settings: SettingsService) {}
+  constructor(private readonly dbs: DbService, private readonly jwt: JwtService) {}
 
   needsSetup() { return !this.dbs.get('SELECT 1 FROM users LIMIT 1'); }
 
@@ -25,9 +27,54 @@ export class AuthService {
     return this.create(username, password, 'admin');
   }
 
-  register(username: unknown, password: unknown) {
-    if (!this.settings.get().allowSignup) throw new ForbiddenException('Sign-ups are closed on this site');
-    return this.create(username, password, 'user');
+  /* ---------- invites: a link that makes one account, with the role chosen by the admin ---------- */
+
+  /** Returns the token for the link; only its hash is kept, so it can't be shown again. */
+  invite(role: unknown, note: unknown) {
+    if (!ROLES.includes(role as Role)) throw new BadRequestException(`Role: ${ROLES.join(', ')}`);
+    const token = randomToken(), expiresAt = inMs(INVITE_DAYS * 864e5);
+    const id = Number(this.dbs.run('INSERT INTO invites (hash, role, note, expires_at) VALUES (?, ?, ?, ?)', sha256(token), role, clampStr(note, 100), expiresAt).lastInsertRowid);
+    return { id, role: role as Role, token, expiresAt };
+  }
+  invites() {
+    this.dbs.run('DELETE FROM invites WHERE expires_at < ?', now());
+    return this.dbs.all('SELECT id, role, note, expires_at AS expiresAt, created_at AS createdAt FROM invites ORDER BY id DESC');
+  }
+  removeInvite(id: number) { if (!this.dbs.run('DELETE FROM invites WHERE id = ?', id).changes) throw new NotFoundException('No such invite'); }
+  checkInvite(token: unknown): { id: number; role: Role } {
+    const row = this.dbs.get<{ id: number; role: Role }>('SELECT id, role FROM invites WHERE hash = ? AND expires_at > ?', sha256(String(token ?? '')), now());
+    if (!row) throw new NotFoundException('This invite was used, removed or has expired. Ask for a new one.');
+    return row;
+  }
+  join(token: unknown, username: unknown, password: unknown) {
+    return this.dbs.tx(() => {
+      const inv = this.checkInvite(token);
+      const session = this.create(username, password, inv.role);
+      this.removeInvite(inv.id);
+      return session;
+    });
+  }
+
+  /* ---------- people ---------- */
+
+  people() { return this.dbs.all<Row>('SELECT * FROM users ORDER BY id').map(r => ({ ...pub(r), disabled: !!r.disabled })); }
+  byId(id: number): User | null {
+    const row = this.dbs.get<Row>('SELECT * FROM users WHERE id = ? AND disabled = 0', id);
+    return row ? pub(row) : null;
+  }
+  /** Admins can't change themselves, so there is always one left. */
+  updatePerson(me: User, id: number, patch: { role?: unknown; disabled?: unknown }) {
+    this.other(me, id);
+    if (patch.role !== undefined) {
+      if (!ROLES.includes(patch.role as Role)) throw new BadRequestException(`Role: ${ROLES.join(', ')}`);
+      this.dbs.run('UPDATE users SET role = ? WHERE id = ?', patch.role, id);
+    }
+    if (patch.disabled !== undefined) this.dbs.run('UPDATE users SET disabled = ? WHERE id = ?', patch.disabled ? 1 : 0, id);
+  }
+  removePerson(me: User, id: number) { this.other(me, id); this.dbs.run('DELETE FROM users WHERE id = ?', id); }
+  private other(me: User, id: number) {
+    if (me.id === id) throw new BadRequestException("You can't change your own access; ask another admin");
+    if (!this.dbs.get('SELECT 1 FROM users WHERE id = ?', id)) throw new NotFoundException('No such person');
   }
 
   login(username: unknown, password: unknown) {

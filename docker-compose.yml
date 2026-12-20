@@ -1,14 +1,12 @@
-# Claude Book
-#   docker compose up -d --build
-# Everything (database, secrets) lives in the named volume claudebook_data, mounted at /data.
-# Site name, URL and time zone are set in the app: Admin > Settings.
-
+# Claude Book, on its own:
+#   docker compose up -d --build     then open http://localhost:3700
+# Everything (database, cover pictures, secrets) lives in the named volume claudebook_data, mounted at /data.
+# Site name, who may read, and the image service are set in the app: Settings.
+#
+# This file has everything, and no network of anyone else. Behind Dokploy or Pangolin, use docker-compose-dokploy.yml or
+# docker-compose-pangolin.yml instead of it: each is this file plus one network. Settings belong here.
 volumes:
   claudebook_data:
-
-networks:
-  dokploy-network:
-    external: true
 
 services:
   claudebook:
@@ -16,10 +14,9 @@ services:
     image: claudebook
     container_name: claudebook
     restart: unless-stopped
-    networks:
-      - dokploy-network
     ports:
-      - "3700:3700"
+      # Only this computer by default; BIND=0.0.0.0 opens it to the network
+      - "${BIND:-127.0.0.1}:${PORT:-3700}:3700"
     volumes:
       - claudebook_data:/data
     environment:

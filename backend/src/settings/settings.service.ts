@@ -10,14 +10,25 @@ export interface Settings {
   siteUrl: string;
   /** IANA zone used to show and schedule times */
   timezone: string;
-  /** anyone may create an account (otherwise only the admin's setup) */
-  allowSignup: boolean;
+  /** who may read the book: people with an account, anyone with the book's password, or everyone */
+  bookAccess: 'members' | 'password' | 'public';
+  bookPassword: string;
+  /** make a cover as soon as a chapter is done */
+  autoCovers: boolean;
+  /** an OpenAI-compatible image API: POST <imageApiUrl>/images/generations */
+  imageApiUrl: string;
+  imageApiKey: string;
+  imageModel: string;
+  imageSize: string;
 }
 
-const DEFAULTS: Settings = { siteName: 'Claude Book', siteUrl: '', timezone: 'UTC', allowSignup: false };
+const DEFAULTS: Settings = {
+  siteName: 'Claude Book', siteUrl: '', timezone: 'UTC', bookAccess: 'members', bookPassword: '',
+  autoCovers: true, imageApiUrl: 'https://api.openai.com/v1', imageApiKey: '', imageModel: 'gpt-image-2', imageSize: '1024x1536',
+};
 
 /** Settings that are secrets (passwords, tokens, keys): encrypted at rest and never sent to the browser. */
-const SECRET_FIELDS: (keyof Settings)[] = [];
+const SECRET_FIELDS: (keyof Settings)[] = ['bookPassword', 'imageApiKey'];
 
 const KEY = crypto.createHash('sha256').update(secretFile('settings.key', 'SETTINGS_KEY')).digest();
 const seal = (s: string) => {
@@ -49,6 +60,9 @@ export class SettingsService {
     return (this.cache = s);
   }
 
+  /** Stands for the current book password inside reader tokens, so changing the password ends them. */
+  bookPasswordTag() { return crypto.createHmac('sha256', KEY).update(this.get().bookPassword).digest('hex').slice(0, 24); }
+
   /** What the admin page gets: secrets blanked, with `<name>Saved` saying whether one is stored. */
   forBrowser() {
     const s: Record<string, unknown> = { ...this.get() };
@@ -69,9 +83,27 @@ export class SettingsService {
       if (!validZone(z)) throw new BadRequestException(`"${z}" is not a time zone (try Europe/Berlin or America/New_York)`);
       next.timezone = z;
     }
-    if ('allowSignup' in patch) next.allowSignup = bool(patch.allowSignup);
+    if ('bookAccess' in patch) {
+      if (!['members', 'password', 'public'].includes(String(patch.bookAccess))) throw new BadRequestException('Book access: members, password or public');
+      next.bookAccess = patch.bookAccess as Settings['bookAccess'];
+    }
+    if ('autoCovers' in patch) next.autoCovers = bool(patch.autoCovers);
+    if ('imageApiUrl' in patch) {
+      const u = clampStr(patch.imageApiUrl, 300).replace(/\/+$/, '') || DEFAULTS.imageApiUrl;
+      if (!/^https?:\/\/[^\s/]+/.test(u)) throw new BadRequestException('Image API address must start with https:// (or http://)');
+      next.imageApiUrl = u;
+    }
+    if ('imageModel' in patch) next.imageModel = clampStr(patch.imageModel, 100) || DEFAULTS.imageModel;
+    if ('imageSize' in patch) {
+      const z = clampStr(patch.imageSize, 20) || DEFAULTS.imageSize;
+      if (!/^(auto|\d{2,5}x\d{2,5})$/.test(z)) throw new BadRequestException('Image size looks like 1024x1536');
+      next.imageSize = z;
+    }
     // A secret is only replaced when a new value is typed (the browser never has the old one).
     for (const k of SECRET_FIELDS) if (typeof patch[k] === 'string' && patch[k]) (next as any)[k] = patch[k];
+
+    if (next.bookPassword && next.bookPassword.length < 4) throw new BadRequestException('Book password: at least 4 characters');
+    if (next.bookAccess === 'password' && !next.bookPassword) throw new BadRequestException('Choose a password for the book first');
 
     const stored: Record<string, unknown> = { ...next };
     for (const k of SECRET_FIELDS) stored[k] = next[k] ? seal(String(next[k])) : '';

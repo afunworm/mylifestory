@@ -21,9 +21,21 @@ import { Auth } from '../../core/auth';
           <div class="field"><label for="tz">Time zone</label><input id="tz" [(ngModel)]="s.timezone" placeholder="Europe/Berlin" /><div class="hint">Times are shown and scheduled in this zone. Default UTC.</div></div>
         </div>
         <div class="card">
-          <h2>Accounts</h2><div class="sub">Who can join.</div>
-          <label class="switch"><input type="checkbox" [(ngModel)]="s.allowSignup" /><span></span> Anyone may create an account</label>
-          <div class="field"><div class="hint">Off: only accounts you make exist (the default).</div></div>
+          <h2>Who can read the book</h2><div class="sub">People with an account can always read it.</div>
+          <div class="field"><label for="access">Access</label>
+            <select id="access" [(ngModel)]="s.bookAccess"><option value="members">Only people with an account</option><option value="password">Anyone with the password</option><option value="public">Everyone</option></select></div>
+          @if (s.bookAccess === 'password') {
+            <div class="field"><label for="bp">Book password</label><input id="bp" type="password" autocomplete="new-password" [(ngModel)]="s.bookPassword" [placeholder]="s.bookPasswordSaved ? 'Saved. Type to change it' : 'Choose a password'" />
+              <div class="hint">At least 4 characters. Changing it locks the book for everyone who used the old one.</div></div>
+          }
+        </div>
+        <div class="card">
+          <h2>Cover pictures</h2><div class="sub">An image service that makes covers for chapters and the book. Optional: the assistant can also draw covers itself.</div>
+          <label class="switch"><input type="checkbox" [(ngModel)]="s.autoCovers" /><span></span> Make a cover when a chapter is done</label>
+          <div class="field"><label for="ik">API key</label><input id="ik" type="password" autocomplete="off" [(ngModel)]="s.imageApiKey" [placeholder]="s.imageApiKeySaved ? 'Saved. Type to change it' : 'No key yet'" /><div class="hint">Kept encrypted. Each picture is billed to this key. The chapter's title and its summary (or first lines) are sent to the service.</div></div>
+          <div class="field"><label for="iu">API address</label><input id="iu" [(ngModel)]="s.imageApiUrl" /><div class="hint">OpenAI, or any service with the same /images/generations API. Default https://api.openai.com/v1.</div></div>
+          <div class="field"><label for="im">Model</label><input id="im" [(ngModel)]="s.imageModel" /><div class="hint">Default gpt-image-2.</div></div>
+          <div class="field"><label for="is">Size</label><input id="is" [(ngModel)]="s.imageSize" /><div class="hint">Portrait works best. Default 1024x1536.</div></div>
         </div>
       } @else { <div class="row"><span class="spinner"></span> Loading…</div> }
     </div>`,

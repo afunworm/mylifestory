@@ -24,7 +24,10 @@ async function bootstrap() {
   const tp = (process.env.TRUST_PROXY ?? '').trim() || 'loopback, linklocal, uniquelocal';
   app.set('trust proxy', tp === 'true' ? true : tp === 'false' ? false : /^\d+$/.test(tp) ? Number(tp) : tp);
   app.disable('x-powered-by');
+  // Only the MCP server takes big bodies (whole chapters, cover pictures).
+  app.use('/api/mcp', express.json({ limit: '12mb' }));
   app.useBodyParser('json', { limit: '1mb' });
+  app.useBodyParser('urlencoded', { extended: false, limit: '100kb' });
   app.setGlobalPrefix('api');
   app.enableShutdownHooks();
 
@@ -53,6 +56,18 @@ async function bootstrap() {
     res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Cache-Control', 'public, max-age=300');
     res.json(openapi(base(req), site(), VERSION));
   });
+
+  /* ---------- how an assistant finds out where to sign in (RFC 9728, RFC 8414) ---------- */
+  const wellKnown = (make: (b: string) => unknown) => (req: express.Request, res: express.Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Cache-Control', 'no-cache');
+    res.json(make(base(req)));
+  };
+  app.use('/.well-known/oauth-protected-resource', wellKnown(b => ({ resource: `${b}/api/mcp`, authorization_servers: [b], bearer_methods_supported: ['header'] })));
+  app.use('/.well-known/oauth-authorization-server', wellKnown(b => ({
+    issuer: b, authorization_endpoint: `${b}/authorize`, token_endpoint: `${b}/api/oauth/token`, registration_endpoint: `${b}/api/oauth/register`,
+    response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
+    code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
+  })));
 
   /* ---------- the web app ---------- */
   const index = path.join(STATIC_DIR, 'index.html');

@@ -1,0 +1,182 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { EventEmitter } from 'node:events';
+import MarkdownIt from 'markdown-it';
+import { DbService } from '../db/db.service';
+import { clampStr, now } from '../common/util';
+
+export type Status = 'planned' | 'writing' | 'done';
+export const STATUSES: Status[] = ['planned', 'writing', 'done'];
+export type CoverState = 'none' | 'generating' | 'ready' | 'failed';
+/** `covers.owner` for the cover of the book itself (chapter ids start at 1). */
+export const BOOK = 0;
+const MAX_CHAPTER = 1_000_000;
+
+export interface Cover { image: string; state: CoverState; error: string; prompt: string }
+export interface BookRow { title: string; subtitle: string; author: string; description: string; cover_style: string; rev: number }
+export interface ChapterRow { id: number; position: number; title: string; summary: string; content: string; status: Status; rev: number; updated_at: string }
+export interface NewChapter { title?: unknown; summary?: unknown; content?: unknown; status?: unknown }
+
+const NO_COVER: Cover = { image: '', state: 'none', error: '', prompt: '' };
+const words = (s: string) => (s.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
+
+/** Markdown for the pages. HTML in the text is shown as text, and pictures are left out: readers' browsers load nothing from other sites. */
+const md = new MarkdownIt({ html: false, linkify: false, typographer: true, breaks: false }).disable('image');
+
+/** The book: its details, its chapters in order, and an event for every change. */
+@Injectable()
+export class BookService {
+  /** 'change' (rev) after any change; 'done' (chapter id) when a chapter becomes done. */
+  readonly events = new EventEmitter().setMaxListeners(0);
+  constructor(private readonly dbs: DbService) {}
+
+  /* ---------- reading ---------- */
+
+  book(): BookRow { return this.dbs.get<BookRow>('SELECT * FROM book WHERE id = 1')!; }
+  cover(owner: number): Cover { return this.dbs.get<Cover>('SELECT image, state, error, prompt FROM covers WHERE owner = ?', owner) ?? NO_COVER; }
+  rows(): ChapterRow[] { return this.dbs.all<ChapterRow>('SELECT * FROM chapters ORDER BY position, id'); }
+
+  chapter(id: unknown): ChapterRow {
+    const row = this.dbs.get<ChapterRow>('SELECT * FROM chapters WHERE id = ?', Number(id) || 0);
+    if (!row) throw new NotFoundException(`There is no chapter with id ${id}; the table of contents lists the ids`);
+    return row;
+  }
+
+  /** The details and the table of contents, without the text. */
+  outline() {
+    const { title, subtitle, author, description, cover_style, rev } = this.book();
+    return {
+      rev, title, subtitle, author, description, coverStyle: cover_style, cover: this.cover(BOOK),
+      chapters: this.rows().map((c, i) => ({
+        id: c.id, number: i + 1, title: c.title, summary: c.summary, status: c.status, words: words(c.content), rev: c.rev, updatedAt: c.updated_at, cover: this.cover(c.id),
+      })),
+    };
+  }
+
+  html(id: number) { const c = this.chapter(id); return { id: c.id, rev: c.rev, html: md.render(c.content) }; }
+
+  search(query: unknown) {
+    const q = clampStr(query, 200).toLowerCase();
+    if (!q) throw new BadRequestException('What should I look for?');
+    const hits: { chapter_id: number; number: number; title: string; excerpt: string }[] = [];
+    this.rows().forEach((c, n) => {
+      const text = c.content.toLowerCase();
+      for (let i = text.indexOf(q), k = 0; i >= 0 && k < 5; i = text.indexOf(q, i + q.length), k++) {
+        hits.push({ chapter_id: c.id, number: n + 1, title: c.title, excerpt: c.content.slice(Math.max(0, i - 120), i + q.length + 120).replace(/\s+/g, ' ') });
+      }
+    });
+    return hits.slice(0, 40);
+  }
+
+  /* ---------- writing ---------- */
+
+  updateBook(p: Record<string, unknown>) {
+    const b = this.book();
+    const val = (k: string, cur: string, max: number) => (p[k] === undefined ? cur : clampStr(p[k], max));
+    this.dbs.run('UPDATE book SET title = ?, subtitle = ?, author = ?, description = ?, cover_style = ? WHERE id = 1',
+      val('title', b.title, 200) || 'Untitled', val('subtitle', b.subtitle, 300), val('author', b.author, 200), val('description', b.description, 4000), val('cover_style', b.cover_style, 2000));
+    this.changed();
+  }
+
+  /** Adds chapters at the end, or from place `at` (1 = first). */
+  add(list: NewChapter[], at?: unknown): number[] {
+    if (!Array.isArray(list) || !list.length) throw new BadRequestException('Give at least one chapter');
+    const ids = this.dbs.tx(() => {
+      const order = this.rows().map(c => c.id);
+      const made = list.map(c => {
+        const title = clampStr(c?.title, 200), content = this.text(c?.content ?? '');
+        if (!title) throw new BadRequestException('Every chapter needs a title');
+        const status = this.status(c.status ?? (content ? 'writing' : 'planned'), content);
+        return { id: Number(this.dbs.run('INSERT INTO chapters (position, title, summary, content, status) VALUES (0, ?, ?, ?, ?)', title, clampStr(c.summary, 4000), content, status).lastInsertRowid), status };
+      });
+      order.splice(this.place(at, order.length + 1), 0, ...made.map(m => m.id));
+      this.reorder(order);
+      return made;
+    });
+    this.changed(...ids.map(m => m.id));
+    for (const m of ids) if (m.status === 'done') this.events.emit('done', m.id);
+    return ids.map(m => m.id);
+  }
+
+  updateChapter(id: unknown, p: { title?: unknown; summary?: unknown; status?: unknown; position?: unknown }) {
+    const c = this.chapter(id);
+    const title = p.title === undefined ? c.title : clampStr(p.title, 200);
+    if (!title) throw new BadRequestException('A chapter needs a title');
+    const status = p.status === undefined ? c.status : this.status(p.status, c.content);
+    this.dbs.tx(() => {
+      this.dbs.run('UPDATE chapters SET title = ?, summary = ?, status = ? WHERE id = ?', title, p.summary === undefined ? c.summary : clampStr(p.summary, 4000), status, c.id);
+      if (p.position !== undefined) {
+        const order = this.rows().map(r => r.id).filter(x => x !== c.id);
+        order.splice(this.place(p.position, order.length + 1), 0, c.id);
+        this.reorder(order);
+      }
+    });
+    this.changed(c.id);
+    if (status === 'done' && c.status !== 'done') this.events.emit('done', c.id);
+  }
+
+  /** Adds text at the end of a chapter (a new paragraph), or replaces all of it. */
+  write(id: unknown, content: unknown, mode: unknown, done: boolean) {
+    if (mode !== 'append' && mode !== 'replace') throw new BadRequestException('mode: append or replace');
+    const c = this.chapter(id), add = this.text(content);
+    if (!add.trim()) throw new BadRequestException('There is no text in content');
+    this.save(c, mode === 'append' && c.content.trim() ? `${c.content.trimEnd()}\n\n${add.trimStart()}` : add, done ? 'done' : 'writing');
+  }
+
+  /** Replaces one passage, which has to appear exactly once. A done chapter stays done. */
+  edit(id: unknown, oldText: unknown, newText: unknown) {
+    const c = this.chapter(id), find = String(oldText ?? '').replace(/\r\n?/g, '\n');
+    const n = find ? c.content.split(find).length - 1 : 0;
+    if (n !== 1) throw new BadRequestException(n ? `old_text appears ${n} times; include more of the text around it` : 'old_text is not in this chapter; read it with get_chapter and copy the passage exactly');
+    const i = c.content.indexOf(find);
+    const next = c.content.slice(0, i) + String(newText ?? '').replace(/\r\n?/g, '\n') + c.content.slice(i + find.length);
+    this.save(c, next, next.trim() ? c.status : 'planned');
+  }
+
+  /** Returns the cover's file name, for the caller to delete. */
+  remove(id: unknown): string {
+    const c = this.chapter(id), image = this.cover(c.id).image;
+    this.dbs.tx(() => {
+      this.dbs.run('DELETE FROM chapters WHERE id = ?', c.id);
+      this.dbs.run('DELETE FROM covers WHERE owner = ?', c.id);
+      this.reorder(this.rows().map(r => r.id));
+    });
+    this.changed();
+    return image;
+  }
+
+  setCover(owner: number, patch: Partial<Cover>) {
+    const c = { ...this.cover(owner), ...patch };
+    this.dbs.run(`INSERT INTO covers (owner, image, state, error, prompt) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(owner) DO UPDATE SET image = excluded.image, state = excluded.state, error = excluded.error, prompt = excluded.prompt`, owner, c.image, c.state, c.error, c.prompt);
+    this.changed();
+  }
+
+  /* ---------- helpers ---------- */
+
+  private save(c: ChapterRow, content: string, status: Status) {
+    if (content.length > MAX_CHAPTER) throw new BadRequestException(`A chapter can have up to ${MAX_CHAPTER.toLocaleString('en')} characters; split it`);
+    this.dbs.run('UPDATE chapters SET content = ?, status = ? WHERE id = ?', content, status, c.id);
+    this.changed(c.id);
+    if (status === 'done' && c.status !== 'done') this.events.emit('done', c.id);
+  }
+  private text(v: unknown) {
+    const s = String(v ?? '').replace(/\r\n?/g, '\n');
+    if (s.length > MAX_CHAPTER) throw new BadRequestException(`A chapter can have up to ${MAX_CHAPTER.toLocaleString('en')} characters; split it`);
+    return s;
+  }
+  private status(v: unknown, content: string): Status {
+    if (!STATUSES.includes(v as Status)) throw new BadRequestException(`status: ${STATUSES.join(', ')}`);
+    if (v === 'done' && !content.trim()) throw new BadRequestException("This chapter has no text yet, so it can't be done");
+    return v as Status;
+  }
+  /** A 1-based place as an index, kept inside the list; the end when not given. */
+  private place(at: unknown, length: number) { return at === undefined || at === null ? length - 1 : Math.min(length, Math.max(1, Math.round(Number(at)) || 1)) - 1; }
+  private reorder(ids: number[]) { ids.forEach((id, i) => this.dbs.run('UPDATE chapters SET position = ? WHERE id = ?', i + 1, id)); }
+
+  /** New revision for the book and for the chapters whose text or details changed; tells everyone who is reading. */
+  private changed(...chapterIds: number[]) {
+    const rev = this.dbs.get<{ rev: number }>('UPDATE book SET rev = rev + 1 WHERE id = 1 RETURNING rev')!.rev;
+    for (const id of chapterIds) this.dbs.run('UPDATE chapters SET rev = ?, updated_at = ? WHERE id = ?', rev, now(), id);
+    this.events.emit('change', rev);
+  }
+}

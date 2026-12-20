@@ -1,0 +1,17 @@
+# docker-compose.yml plus Pangolin's network, so Pangolin can reach the app by name: http://claudebook:3700.
+#   docker compose -f docker-compose-pangolin.yml up -d --build
+# Use it instead of docker-compose.yml, not together with it. Same container, same data. The network must exist already.
+volumes:
+  claudebook_data:
+
+networks:
+  pangolin:
+    external: true
+
+services:
+  claudebook:
+    extends:
+      file: docker-compose.yml
+      service: claudebook
+    networks:
+      - pangolin

@@ -8,6 +8,7 @@ export class Auth {
   private api = inject(Api);
   readonly status = signal<Status | null>(null);
   readonly user = computed(() => this.status()?.user ?? null);
+  readonly canWrite = computed(() => this.user()?.role === 'admin' || this.user()?.role === 'editor');
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
 
   async load() { this.status.set(await this.api.status()); return this.status()!; }
@@ -15,10 +16,11 @@ export class Auth {
   async signOut() { this.api.token = null; await this.load(); }
 }
 
-export const signedIn: CanActivateFn = async () => {
+export const signedIn: CanActivateFn = async (_, state) => {
   const auth = inject(Auth), router = inject(Router);
   const s = auth.status() ?? await auth.load();
-  return s.user ? true : router.parseUrl('/login');
+  return s.user ? true : router.createUrlTree(['/login'], state.url === '/' ? {} : { queryParams: { next: state.url } });
 };
 
+export const writerGuard: CanActivateFn = () => inject(Auth).canWrite() || inject(Router).parseUrl('/');
 export const adminGuard: CanActivateFn = () => inject(Auth).isAdmin() || inject(Router).parseUrl('/');
