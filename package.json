@@ -1,6 +1,6 @@
 {
   "name": "claudebook",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "private": true,
   "description": "My Life Story: A book that writes itself: a writing assistant fills the chapters over MCP, readers turn the pages as they appear. `npm start` installs, builds what changed, and runs on http://localhost:3700",
   "scripts": {

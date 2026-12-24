@@ -47,7 +47,7 @@ Photos are made smaller in the browser, which also drops the place they were tak
 
 ## Reading it, and who may
 
-`/` is the book: peel a page over by its corner, or turn with a click, a swipe or the arrow keys. It offers full screen when it opens; `F` switches it at any time. The contents button (or `C`) opens a small
+`/` is the book: peel a page over by its corner, or turn with the arrows beside the book, a click on either side, a swipe or the arrow keys. In the contents, the chapter titles are links. It offers full screen when it opens; `F` switches it at any time. The contents button (or `C`) opens a small
 panel to jump to a chapter, a page number, or the first or last page; `Home` and `End` do the last two too. **Follow** turns to the newest page while a chapter is being
 written. **Settings** decides who can read: people with an account (the default), anyone with the book's password, or everyone.
 

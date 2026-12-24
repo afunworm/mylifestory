@@ -102,6 +102,11 @@ const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } cat
               }
             </div>
           }
+          <!-- Turning works anywhere on a page; these make it plain. Outside the book, clear of the edge a page is pulled by. -->
+          @if (measured()) {
+            <button class="side prev" [style.--bw.px]="l().w * (l().spread ? 2 : 1)" [style.--shift.px]="rest()" [hidden]="view() <= 0" (click)="turn(-1)" aria-label="Previous page" title="Previous page"><wk-icon name="chevron-left" [size]="30" /></button>
+            <button class="side next" [style.--bw.px]="l().w * (l().spread ? 2 : 1)" [style.--shift.px]="rest()" [hidden]="view() >= last()" (click)="turn(1)" aria-label="Next page" title="Next page"><wk-icon name="chevron-right" [size]="30" /></button>
+          }
         } @else { <span class="spinner"></span> }
       </main>
 
@@ -126,6 +131,15 @@ const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } cat
     .pos { min-width: 92px; } .ver { position: absolute; right: 16px; }
 
     main { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; margin: 12px 0; touch-action: pan-y pinch-zoom; }
+    .side { position: absolute; z-index: 2; top: 50%; height: min(60%, 420px); width: 52px; transform: translateY(-50%); display: grid; place-items: center; padding: 0;
+      background: color-mix(in srgb, var(--surface2) 45%, transparent); border: 1px solid color-mix(in srgb, var(--line2) 60%, transparent); border-radius: 14px;
+      color: var(--ink2); backdrop-filter: blur(6px); opacity: .75; transition: opacity .2s, background .2s; }
+    .side:hover, .side:focus-visible { opacity: 1; background: color-mix(in srgb, var(--surface2) 80%, transparent); color: var(--ink); }
+    .side[hidden] { display: none; }
+    /* beside the book when there is room, else over its outer edge */
+    .side.prev { left: max(6px, calc(50% + var(--shift) - var(--bw) / 2 - 96px)); } .side.next { right: max(6px, calc(50% - var(--shift) - var(--bw) / 2 - 96px)); }
+    @media (max-width: 720px) { .side { width: 34px; height: 30%; opacity: .5; } }
+    :host(.full:not(.awake)) .side:not(:focus-visible) { opacity: 0; }
     main.grab { cursor: grab; } main.dragging { cursor: grabbing; user-select: none; }
     /* full screen: the book gets all the room; the bars come back over it when the pointer moves or a button in them has the focus */
     :host(.full) header, :host(.full) footer { position: absolute; left: 0; right: 0; z-index: 5; background: var(--glass); backdrop-filter: blur(12px); transition: opacity .25s, transform .25s; }
@@ -212,9 +226,12 @@ export class ReaderPage {
   });
   /** Pixels from the middle: a closed book, only its cover (or back) showing, lies in the middle too. */
   private readonly shift = computed(() => {
-    const t = this.turning.now(), w = this.l().w, at = (v: number) => (!this.l().spread ? 0 : v === 0 ? -w / 2 : v === this.last() ? w / 2 : 0);
-    return t ? at(t.a) + (at(t.b) - at(t.a)) * this.turning.part() : at(this.view());
+    const t = this.turning.now();
+    return t ? this.at(t.a) + (this.at(t.b) - this.at(t.a)) * this.turning.part() : this.at(this.view());
   });
+  private at(v: number) { const w = this.l().w; return !this.l().spread ? 0 : v === 0 ? -w / 2 : v === this.last() ? w / 2 : 0; }
+  /** Where the book lies when no page moves: the side buttons stay put while a corner is lifted or a page turns. */
+  readonly rest = computed(() => this.at(this.view()));
   readonly slide = computed(() => (this.shift() ? `translateX(${this.shift().toFixed(1)}px)` : 'none'));
 
   readonly full = signal(false);
@@ -361,6 +378,8 @@ export class ReaderPage {
 
   /** The mouse near a corner lifts it a little, to show that it can be turned. */
   private hover(e: PointerEvent) {
+    // Over the side buttons nothing lifts: it would slide the book, and the buttons with it, from under the pointer.
+    if ((e.target as HTMLElement).closest('button')) { this.edge.set(0); this.leave(); return; }
     const l = this.l(), p = this.local(e), on = p.y > -12 && p.y < l.h + 12, left = l.spread ? -l.w : 0, zone = l.w * 0.1;
     const dir = on && p.x > l.w - zone && p.x < l.w + 24 && this.can(1) ? 1 : on && p.x < left + zone && p.x > left - 24 && this.can(-1) ? -1 : 0;
     this.edge.set(dir);
@@ -420,7 +439,7 @@ export class ReaderPage {
     else if (e.key === 'Escape' && this.full()) void this.toggleFull();
   }
   /** Turning by hand means reading at your own pace. */
-  private turn(by: number, top = false) { this.peeking = 0; this.follow.set(false); this.go(this.view() + by, top); }
+  turn(by: number, top = false) { this.peeking = 0; this.follow.set(false); this.go(this.view() + by, top); }
 
   async unlock() {
     this.busy.set(true);

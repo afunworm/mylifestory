@@ -37,8 +37,9 @@ export const GAP = 40;
         <div class="sheet" [style.height.px]="l().textH">
           @if (page().n === 0) { <h2 [style.height.px]="l().line * 4">Contents</h2> }
           @for (c of toc(); track c.id) {
-            <button class="toc" [style.height.px]="l().line * 2" [disabled]="!c.words" (click)="open.emit(c.id)">
-              <i>{{ c.number }}</i><span>{{ c.title }}</span><u></u><em>{{ c.words ? where().get(c.id) : 'to come' }}</em></button>
+            <!-- Only the title opens the chapter: the rest of the row turns the page like any other spot, so a click meant to turn doesn't jump. -->
+            <div class="toc" [class.later]="!c.words" [style.height.px]="l().line * 2">
+              <i>{{ c.number }}</i>@if (c.words) { <button (click)="open.emit(c.id)">{{ c.title }}</button> } @else { <span>{{ c.title }}</span> }<u></u><em>{{ c.words ? where().get(c.id) : 'to come' }}</em></div>
           } @empty { <p class="none">The first chapter is still to be written. This page fills in by itself.</p> }
         </div>
       }
@@ -82,11 +83,12 @@ export const GAP = 40;
 
     .sheet { position: absolute; left: var(--pad); right: var(--pad); top: var(--top); }
     h2 { margin: 0; text-align: center; font-size: 1.5em; line-height: 2.4; }
-    button.toc { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
-    .toc i { width: 1.6em; color: var(--paper-muted); font-style: normal; flex: none; } .toc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .toc { box-sizing: border-box; width: 100%; display: flex; align-items: baseline; gap: 8px; }
+    .toc i { width: 1.6em; color: var(--paper-muted); font-style: normal; flex: none; }
+    .toc button, .toc span { all: unset; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .toc button { cursor: pointer; } .toc button:hover { text-decoration: underline; } .toc button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
     .toc u { flex: 1; min-width: 12px; border-bottom: 1.5px dotted var(--paper-muted); opacity: .6; text-decoration: none; } .toc em { font-style: normal; flex: none; }
-    .toc:disabled { cursor: default; color: var(--paper-muted); } .toc:disabled em { font-style: italic; font-size: .85em; }
-    .toc:not(:disabled):hover span { text-decoration: underline; } .toc:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+    .toc.later { color: var(--paper-muted); } .toc.later em { font-style: italic; font-size: .85em; }
     .none { text-align: center; color: var(--paper-muted); font-style: italic; }
 
     .window { position: absolute; left: var(--pad); top: var(--top); overflow: hidden; }
