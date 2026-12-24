@@ -131,7 +131,8 @@ const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } cat
     .pos { min-width: 92px; } .ver { position: absolute; right: 16px; }
 
     main { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; margin: 12px 0; touch-action: pan-y pinch-zoom; }
-    .side { position: absolute; z-index: 2; top: 50%; height: min(60%, 420px); width: 52px; transform: translateY(-50%); display: grid; place-items: center; padding: 0;
+    /* centred with margins, not a transform: the kit's pressed button sets its own transform, which would undo the centring */
+    .side { position: absolute; z-index: 2; top: 0; bottom: 0; margin: auto 0; height: min(60%, 420px); width: 52px; display: grid; place-items: center; padding: 0;
       background: color-mix(in srgb, var(--surface2) 45%, transparent); border: 1px solid color-mix(in srgb, var(--line2) 60%, transparent); border-radius: 14px;
       color: var(--ink2); backdrop-filter: blur(6px); opacity: .75; transition: opacity .2s, background .2s; }
     .side:hover, .side:focus-visible { opacity: 1; background: color-mix(in srgb, var(--surface2) 80%, transparent); color: var(--ink); }
