@@ -34,7 +34,7 @@ async function bootstrap() {
   app.enableShutdownHooks();
 
   const settings = app.get(SettingsService);
-  const site = () => settings.get().siteName || 'Claude Book';
+  const site = () => settings.get().siteName || 'My Life Story';
   const base = (req: express.Request) => baseUrl(req, settings.get().siteUrl);
 
   /* ---------- public API reference ---------- */
@@ -91,6 +91,6 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT || 3700);
   await app.listen(port, '0.0.0.0');
-  Logger.log(`Claude Book ${VERSION} on http://localhost:${port}`, 'Main');
+  Logger.log(`My Life Story ${VERSION} on http://localhost:${port}`, 'Main');
 }
 bootstrap();

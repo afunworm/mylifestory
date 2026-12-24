@@ -1,8 +1,8 @@
 {
   "name": "claudebook-backend",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
-  "description": "Claude Book server (NestJS + SQLite)",
+  "description": "My Life Story server (NestJS + SQLite)",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",

@@ -1,4 +1,4 @@
-# Claude Book
+# My Life Story
 
 A book that writes itself: a writing assistant fills the chapters over MCP, readers turn the pages as they appear.
 

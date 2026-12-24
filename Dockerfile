@@ -1,4 +1,4 @@
-# Claude Book: one container = the NestJS API + the built Angular app.
+# My Life Story: one container = the NestJS API + the built Angular app.
 # Everything it keeps (SQLite database, generated secrets) lives in /data: use the named volume (see docker-compose.yml).
 #   docker compose up -d --build
 

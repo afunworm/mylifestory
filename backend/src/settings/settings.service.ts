@@ -40,7 +40,7 @@ export interface Settings {
 
 const COVER_RULES = 'Painterly, atmospheric book illustration with a limited palette. Portrait format, filled to the edges. No text, letters, titles, borders or watermarks in the picture.';
 const DEFAULTS: Settings = {
-  siteName: 'Claude Book', siteUrl: '', timezone: 'UTC', darkMode: true, bookAccess: 'members', bookPassword: '',
+  siteName: 'My Life Story', siteUrl: '', timezone: 'UTC', darkMode: true, bookAccess: 'members', bookPassword: '',
   writingInstructions: `- Before you write, read the table of contents with the summary of every chapter, so you know where the book is going.
 - Before you write or change a chapter, read the whole chapter before it and the whole chapter after it. If one isn't written yet, go by its summary.
 - Pick up where the chapter before leaves off, and lead into the one after. Keep the voice, tense and point of view of the rest of the book.
@@ -82,6 +82,8 @@ export class SettingsService {
     const saved = json<Partial<Settings>>(this.dbs.get<{ v: string }>(`SELECT v FROM settings WHERE k = 'site'`)?.v, {});
     // Before 0.3.0 there was only the OpenAI kind, saved with its defaults. Keep it where it was in use.
     if (Object.keys(saved).length && !saved.imageProvider) Object.assign(saved, saved.imageApiKey ? { imageProvider: 'openai' } : { imageApiUrl: '', imageModel: '', imageSize: '' });
+    // Until 0.11.0 the site was called Claude Book; a site that kept that name gets the new one.
+    if (saved.siteName === 'Claude Book') delete saved.siteName;
     const s = { ...DEFAULTS, ...saved } as Settings;
     for (const k of SECRET_FIELDS) (s as any)[k] = open(String(s[k] ?? ''));
     return (this.cache = s);

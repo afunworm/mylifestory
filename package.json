@@ -1,12 +1,12 @@
 {
   "name": "claudebook",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
-  "description": "Claude Book: A book that writes itself: a writing assistant fills the chapters over MCP, readers turn the pages as they appear. `npm start` installs, builds what changed, and runs on http://localhost:3700",
+  "description": "My Life Story: A book that writes itself: a writing assistant fills the chapters over MCP, readers turn the pages as they appear. `npm start` installs, builds what changed, and runs on http://localhost:3700",
   "scripts": {
     "start": "node tools/start.mjs",
     "smoke": "node tools/smoke.mjs",
-    "docker": "docker compose up -d --build && echo Claude Book is running on http://localhost:3700",
+    "docker": "docker compose up -d --build && echo My Life Story is running on http://localhost:3700",
     "docker:stop": "docker compose down",
     "docker:logs": "docker compose logs -f"
   }

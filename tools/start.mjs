@@ -1,4 +1,4 @@
-// One command to run Claude Book:  npm start   (from the repo root)
+// One command to run My Life Story:  npm start   (from the repo root)
 // Installs dependencies when needed, rebuilds the frontend / backend only when their sources changed,
 // then starts the server on http://localhost:3700 (PORT env to change it; data in DATA_DIR, default ./data).
 // Angular 22 needs Node >= 22.22: if this Node is older, a newer one installed via nvm / nvm-windows is used for the builds and the server.
@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FE = path.join(ROOT, 'frontend'), BE = path.join(ROOT, 'backend');
 const MIN = [22, 22];
-const say = m => console.log(`\x1b[33m[Claude Book]\x1b[0m ${m}`);
-const die = m => { console.error(`\x1b[31m[Claude Book]\x1b[0m ${m}`); process.exit(1); };
+const say = m => console.log(`\x1b[33m[My Life Story]\x1b[0m ${m}`);
+const die = m => { console.error(`\x1b[31m[My Life Story]\x1b[0m ${m}`); process.exit(1); };
 
 /* ---------- a Node new enough for Angular 22 ---------- */
 const ver = v => String(v).replace(/^v/, '').split('.').map(Number);

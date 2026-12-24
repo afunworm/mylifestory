@@ -1,4 +1,4 @@
-# Claude Book, on its own:
+# My Life Story, on its own:
 #   docker compose up -d --build     then open http://localhost:3700
 # Everything (database, cover pictures, secrets) lives in the named volume claudebook_data, mounted at /data.
 # Site name, who may read, and the image service are set in the app: Settings.
